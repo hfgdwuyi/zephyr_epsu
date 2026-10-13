@@ -160,7 +160,7 @@ static void cmdHelp(void)
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
-		  "  can [loopback|normal]   - CANopen status / switch bus mode\r\n");
+		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n");
 }
 
 static void cmdInfo(void)
@@ -406,37 +406,69 @@ static void cmdCan(const char *args)
 	char buf[256];
 	enum can_state state = CAN_STATE_ERROR_ACTIVE;
 	struct can_bus_err_cnt err = { 0, 0 };
-	const struct device *can = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
+	const struct device *can = canopenGetDevice();
 	const uint8_t nmt = canopenNmtState;
 	const char *nmtTxt = (nmt < ARRAY_SIZE(nmtName) && nmtName[nmt] != NULL)
 			     ? nmtName[nmt] : "UNKNOWN";
 
-	/* can loopback / can normal —— 运行时切换控制器模式（台架自检用） */
+	/* can bus1|bus2 —— 运行时切换 CAN 通道；can loopback|normal —— 切换控制器模式 */
 	if (args != NULL) {
+		if (strstr(args, "bus1") != NULL) {
+			uartTxStr(canopenSetBus(1) == 0 ? "OK CAN channel = 1 (FDCAN1 PH13/PH14)\r\n"
+						       : "ERR switch to FDCAN1 failed\r\n");
+			return;
+		}
+		if (strstr(args, "bus2") != NULL) {
+			uartTxStr(canopenSetBus(2) == 0 ? "OK CAN channel = 2 (FDCAN2 PB13/PB5)\r\n"
+						       : "ERR switch to FDCAN2 failed\r\n");
+			return;
+		}
+		if (strncmp(args, "baud", 4) == 0) {
+			unsigned long v = strtoul(args + 4, NULL, 10);
+
+			if (v == 0 || canopenSetBitrate((uint32_t)v) != 0) {
+				snprintk(buf, sizeof(buf), "ERR set baud %lu failed\r\n", v);
+				uartTxStr(buf);
+			} else {
+				snprintk(buf, sizeof(buf), "OK CAN baudrate = %lu\r\n", v);
+				uartTxStr(buf);
+			}
+			return;
+		}
+		if (strstr(args, "listen") != NULL) {
+			(void)canopenSetMode(CANOPEN_MODE_LISTEN);
+			uartTxStr("OK CAN mode = listen-only (no TX/ACK)\r\n");
+			return;
+		}
 		if (strstr(args, "loopback") != NULL) {
-			canopenSetLoopback(true);
+			(void)canopenSetMode(CANOPEN_MODE_LOOPBACK);
 			uartTxStr("OK CAN mode = loopback (internal)\r\n");
 			return;
 		}
 		if (strstr(args, "normal") != NULL) {
-			canopenSetLoopback(false);
+			(void)canopenSetMode(CANOPEN_MODE_NORMAL);
 			uartTxStr("OK CAN mode = normal\r\n");
 			return;
 		}
 	}
 
-	if (device_is_ready(can)) {
+	if (can != NULL && device_is_ready(can)) {
 		(void)can_get_state(can, &state, &err);
 	}
 
 	snprintk(buf, sizeof(buf),
 		 "--- CANopen ---\r\n"
-		 "node=%u  bitrate=500000  mode=%s\r\n"
+		 "node=%u  bitrate=%u  mode=%s  chan=%u(FDCAN%u)  pins rx=%u tx=%u\r\n"
 		 "nmt=%s (raw=%u)\r\n"
-		 "bus=%s  txerr=%u  rxerr=%u\r\n"
-		 "hb=1000ms  txreq=%u  txdone=%u  txfail=%u  txrej=%u  rxhb=%u\r\n",
+		 "state=%s  txerr=%u  rxerr=%u\r\n"
+		 "hb=1000ms  txreq=%u  txdone=%u  txfail=%u  txrej=%u  rxframes=%u  rxhb=%u\r\n",
 		 (unsigned)CONFIG_CIOS_ZHONG_CANOPEN_NODE_ID,
-		 canopenGetLoopback() ? "loopback" : "normal",
+		 (unsigned)canopenGetBitrate(),
+		 (canopenGetMode() == CANOPEN_MODE_LOOPBACK) ? "loopback"
+			: (canopenGetMode() == CANOPEN_MODE_LISTEN) ? "listen" : "normal",
+		 canopenGetBus(), canopenGetBus(),
+		 (unsigned)(canopenGetPinLevels() & 1u),
+		 (unsigned)((canopenGetPinLevels() >> 1) & 1u),
 		 nmtTxt, (unsigned)nmt,
 		 ((unsigned)state < ARRAY_SIZE(busName)) ? busName[state] : "?",
 		 (unsigned)err.tx_err_cnt, (unsigned)err.rx_err_cnt,
@@ -444,6 +476,7 @@ static void cmdCan(const char *args)
 		 (unsigned)canopenGetTxDone(),
 		 (unsigned)canopenGetTxFail(),
 		 (unsigned)canopenGetTxReject(),
+		 (unsigned)canopenGetRxFrames(),
 		 (unsigned)canopenGetHeartbeatRxCount());
 	uartTxStr(buf);
 }

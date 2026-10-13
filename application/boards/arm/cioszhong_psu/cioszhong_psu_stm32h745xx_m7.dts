@@ -28,7 +28,7 @@
 		zephyr,dtcm = &dtcm;
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
-		zephyr,canbus = &fdcan1;
+		zephyr,canbus = &fdcan2;   /* 默认 CAN2(PB13=TX/PB5=RX) —— 产品实际接线；可用 can bus1 切到 CAN1 */
 	};
 
 	aliases {
@@ -101,8 +101,8 @@
 
 /*
  * CAN per product pin_config.xlsx / 实测接线：
- *   CAN2: PB13 (can2_tx) / PB5  (can2_rx)   -> FDCAN2  ← 产品实际使用的这路
- *   CAN1: PH13 (can1_tx) / PH14 (can1_rx)   -> FDCAN1  ← 当前使用(zephyr,canbus)
+ *   CAN2: PB13 (can2_tx) / PB5  (can2_rx)   -> FDCAN2  ← 默认通道(zephyr,canbus)
+ *   CAN1: PH13 (can1_tx) / PH14 (can1_rx)   -> FDCAN1  （可用 can bus1 切换）
  *
  * 注意：本板没有外部晶振（&clk_hse status = disabled），而 H7 的
  * D2CCIP1R.FDCANSEL 复位默认是 HSE → 控制器会拿不到内核时钟、
@@ -146,8 +146,9 @@
 };
 
 &fdcan2 {
-	/* 本板实际接线在 CAN1(PH13/PH14)；CAN2 保留但不启用 */
-	status = "disabled";
+	/* CAN2(PB13=TX/PB5=RX)：本板 CANopen 默认通道（产品实际接线）。
+	 * CAN1 也已接入，可用串口命令 can bus1 运行时切换。*/
+	status = "okay";
 	clocks = <&rcc STM32_CLOCK(APB1_2, 8)>,
 		 <&rcc STM32_SRC_PLL1_Q FDCAN_SEL(1)>;
 	pinctrl-0 = <&fdcan2_rx_pb5 &fdcan2_tx_pb13>;
