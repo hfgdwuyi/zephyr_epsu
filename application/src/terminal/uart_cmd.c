@@ -34,6 +34,9 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/can.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_ip.h>
+#include <stm32h7xx.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
@@ -160,7 +163,8 @@ static void cmdHelp(void)
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
-		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n");
+		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
+		  "  netinfo                 - Ethernet/MAC status + registers\r\n");
 }
 
 static void cmdInfo(void)
@@ -389,6 +393,47 @@ static void cmdGetDin(void)
 /* can — CANopen 节点状态、总线健康与心跳自证。
  * 回环模式（can loopback）下 rxhb 计数增长即证明
  * 节点确实在发送 boot-up/心跳帧。 */
+/* netinfo — 以太网/MAC 状态与关键寄存器（定位 HAL_ETH_Init 失败用）*/
+static void cmdNetInfo(void)
+{
+	char buf[320];
+	char ip[NET_IPV4_ADDR_LEN] = "-";
+	struct net_if *iface = net_if_get_default();
+	const struct device *mac = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(mac));
+	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+	struct net_in_addr *ifaddr;
+
+	if (iface != NULL) {
+		ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
+		if (ifaddr != NULL) {
+			snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
+				 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
+				 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
+		}
+	}
+
+	snprintk(buf, sizeof(buf),
+		 "--- Ethernet ---\r\n"
+		 "mac=%s  iface=%s  carrier=%s  mtu=%u\r\n"
+		 "ipv4=%s\r\n"
+		 "RCC_AHB1ENR=0x%08X  (ETH1MAC=%u ETH1TX=%u ETH1RX=%u)\r\n"
+		 "DMAMR=0x%08X (SWR=%u)  MACMDIOAR=0x%08X  MACPFR=0x%08X\r\n",
+		 (mac != NULL && device_is_ready(mac)) ? "ready" : "not-ready",
+		 (iface != NULL) ? (net_if_is_up(iface) ? "up" : "down") : "none",
+		 (iface != NULL) ? (net_if_is_carrier_ok(iface) ? "link-ok" : "no-link") : "-",
+		 (iface != NULL) ? net_if_get_mtu(iface) : 0,
+		 ip,
+		 (unsigned)RCC->AHB1ENR,
+		 (unsigned)((RCC->AHB1ENR >> 15) & 1u),
+		 (unsigned)((RCC->AHB1ENR >> 16) & 1u),
+		 (unsigned)((RCC->AHB1ENR >> 17) & 1u),
+		 (unsigned)eth->DMAMR,
+		 (unsigned)((eth->DMAMR & ETH_DMAMR_SWR) ? 1u : 0u),
+		 (unsigned)eth->MACMDIOAR,
+		 (unsigned)eth->MACPFR);
+	uartTxStr(buf);
+}
+
 static void cmdCan(const char *args)
 {
 	/* CANopen 节点状态在总线上的取值（co_type.h NODE_STATE_T）：
@@ -1035,6 +1080,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdGetDin();
 	} else if (strcmp(cmd, "temp") == 0) {
 		cmdTemp();
+	} else if (strcmp(cmd, "netinfo") == 0) {
+		cmdNetInfo();
 	} else if (strcmp(cmd, "can") == 0) {
 		cmdCan(args);
 	} else if (strcmp(cmd, "ain") == 0) {
