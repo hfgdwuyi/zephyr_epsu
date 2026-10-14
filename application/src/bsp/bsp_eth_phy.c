@@ -210,3 +210,34 @@ int bspEthPhyRefix(void)
 
 /* POST_KERNEL 61：所有设备（含 60 的 eth 与通用 PHY 驱动）初始化之后 */
 SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
+
+/* ---- 开机后链路监视（bring-up 定位用）----
+ * 上电 50ms 时 BMSR 的 link 位必然为 0（自协商要 1~3 秒），单看启动日志容易误判；
+ * 这里每 2 秒报一次实时链路/自协商状态，共 24 秒。*/
+static struct k_work_delayable linkMonWork;
+static uint8_t linkMonCount;
+
+static void linkMonHandler(struct k_work *work)
+{
+	uint16_t bmsr = 0, bmcr = 0;
+	ARG_UNUSED(work);
+
+	if (phyRd(REG_BMSR, &bmsr) == 0 && phyRd(REG_BMCR, &bmcr) == 0) {
+		printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u\r\n",
+		       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,
+		       (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, bmcr, (bmcr >> 12) & 1u);
+	}
+
+	if (++linkMonCount < 12) {
+		k_work_reschedule(&linkMonWork, K_SECONDS(2));
+	}
+}
+
+static int linkMonStart(void)
+{
+	k_work_init_delayable(&linkMonWork, linkMonHandler);
+	k_work_reschedule(&linkMonWork, K_SECONDS(2));
+	return 0;
+}
+
+SYS_INIT(linkMonStart, APPLICATION, 0);
