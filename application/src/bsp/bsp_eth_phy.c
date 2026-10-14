@@ -292,6 +292,84 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   ② 看到 Mac 回的 ARP reply                   → 对端正常 ✓
  *   ③ 随后看到板子发的 UDP 帧（源 02:80:e1:1c:0e:d5）→ 板子 RX 收到 ARP 应答 ✓
  * 三步齐全 = 二层双向完全正常，问题只会出在 ARP 应答/ICMP 这类上层逻辑。*/
+/* ---- PHY 内部环回自测（不需要任何外部仪器）----
+ * BMCR.bit14(LOOPBACK)=1 时，PHY 把从 MAC 收到的 TXD/TX_EN 数据直接回送到
+ * RXD/CRS，**不经过 MDI/网线**。于是板子发一个广播 UDP：
+ *   能在自己的 socket 收到  ⇒ MCU→PHY(TX) 与 PHY→MCU(RX) 两组连线都通 ✓
+ *   收不到                  ⇒ 这两组连线中断路/接错 ✗（"能收不能发"的根因）
+ * 环回期间对端(交换机/Mac)的链路会短暂断开，测完自动恢复并重启自协商。*/
+static void phyLoopbackSelfTest(void)
+{
+	static const char payload[] = "phloopback";
+	uint16_t bmcr = 0;
+	char rxbuf[64];
+	int fd, ret, n;
+	struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
+	struct net_if *iface = net_if_get_default();
+
+	if (phyRd(REG_BMCR, &bmcr) != 0 || iface == NULL) {
+		return;
+	}
+
+	printk("ETH-LOOP: 开始 PHY 内部环回自测 (BMCR=0x%04X)\r\n", bmcr);
+
+	/* 环回测试期间需要接口可用：显式拉起（正常链路状态回调稍后会修正）*/
+	(void)net_if_up(iface);
+	net_if_carrier_on(iface);
+
+	/* 进入环回：bit14=1，自协商关，100M 全双工 */
+	(void)phyWr(REG_BMCR, (uint16_t)(BIT(14) | BIT(13) | BIT(8)));
+	k_msleep(30);
+
+	fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (fd < 0) {
+		printk("ETH-LOOP: socket 创建失败 (%d)\r\n", errno);
+		goto restore;
+	}
+
+	(void)zsock_bind(fd, (struct sockaddr *)&bcast, sizeof(bcast));
+	{
+		int on = 1;
+
+		(void)zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST,
+				       &on, sizeof(on));
+	}
+	bcast.sin_addr.s4_addr32[0] = 0xFFFFFFFFu;   /* 255.255.255.255 */
+
+	ret = zsock_sendto(fd, payload, sizeof(payload), 0,
+			   (struct sockaddr *)&bcast, sizeof(bcast));
+	if (ret < 0) {
+		printk("ETH-LOOP: sendto 失败 ret=%d errno=%d\r\n", ret, errno);
+		zsock_close(fd);
+		goto restore;
+	}
+
+	{
+		struct zsock_pollfd pfd = { .fd = fd, .events = ZSOCK_POLLIN };
+
+		if (zsock_poll(&pfd, 1, 600) > 0) {
+			n = zsock_recv(fd, rxbuf, sizeof(rxbuf), 0);
+			if (n == (int)sizeof(payload) &&
+			    memcmp(rxbuf, payload, sizeof(payload)) == 0) {
+				printk("ETH-LOOP: 收到自己发出的帧 ✓ "
+				       "=> MCU<->PHY 的 RMII 收发连线正常\r\n");
+			} else {
+				printk("ETH-LOOP: 收到帧但内容不符 (n=%d)，需人工确认\r\n", n);
+			}
+		} else {
+			printk("ETH-LOOP: 超时未收到自己的帧 ✗ "
+			       "=> MCU<->PHY 的 RMII 连线有断/接错\r\n");
+		}
+	}
+	zsock_close(fd);
+
+restore:
+	/* 关环回 + 使能并重启自协商，恢复正常工作 */
+	(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BIT(14)) | BIT(12) | BIT(9)));
+	k_msleep(30);
+	printk("ETH-LOOP: 已恢复 PHY 正常模式 (BMCR=0x%04X)\r\n", bmcr);
+}
+
 #define ETH_LINKTEST_PEER "192.168.1.10"
 #define ETH_LINKTEST_MAX  20
 
@@ -404,6 +482,7 @@ static void linkMonHandler(struct k_work *work)
 				}
 			}
 			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
+				phyLoopbackSelfTest();   /* 链路首次 up 时做一次 PHY 环回自测 */
 				/* 链路刚 up 时打印一次 MAC 侧关键寄存器：
 				 * AHB1ENR 的 ETH1MAC/TX/RX 门控、MACCR 的 TE/RE、DMAMR 的 SWR、
 				 * MACPFR（地址过滤）——用来区分"能收不能发"是门控/TE 没置位还是引脚侧。*/
