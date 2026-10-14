@@ -170,3 +170,34 @@ int bspEthPhyFixup(void)
 
 /* POST_KERNEL 59：早于 ETH MAC 的 60，且不受 mdio 子节点依赖约束 */
 SYS_INIT(bspEthPhyFixup, POST_KERNEL, 59);
+
+int bspEthPhyRefix(void)
+{
+	uint16_t omso = 0, ctrl2 = 0;
+	bool changed = false;
+
+	if (hethMdio.Instance == NULL) {
+		mdioBringUp();
+	}
+
+	if (phyRd(REG_OMSO, &omso) == 0 &&
+	    (omso & (OMSO_FACTORY_MODE | OMSO_NAND_TREE))) {
+		(void)phyWr(REG_OMSO, (uint16_t)((omso & ~(OMSO_FACTORY_MODE | OMSO_NAND_TREE |
+							   OMSO_MII_OVERRIDE)) | OMSO_RMII_OVERRIDE));
+		changed = true;
+	}
+
+	if (phyRd(REG_CTRL2, &ctrl2) == 0 && !(ctrl2 & CTRL2_REF_CLK_SEL)) {
+		(void)phyWr(REG_CTRL2, (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL));
+		changed = true;
+	}
+
+	if (changed) {
+		bspEthPhyDump("refix");
+	}
+
+	return 0;
+}
+
+/* POST_KERNEL 61：所有设备（含 60 的 eth 与通用 PHY 驱动）初始化之后 */
+SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
