@@ -230,12 +230,10 @@ int main(void)
 	flushmbxStart();
 
 
-	/* ---- Ethernet：静态 IPv4 ----
-	 * 若启用了 CONFIG_NET_CONFIG_AUTO_INIT（当前配置），地址由 Zephyr 的
-	 * net_config 在 APPLICATION init 阶段统一设置，这里不再重复添加。*/
-#if !IS_ENABLED(CONFIG_NET_CONFIG_AUTO_INIT)
-	ethBringUp();
-#endif
+	/* ---- Ethernet ----
+	 * 静态 IPv4 的添加不在这里做：启动早期接口还没 up（曾观察到 net_if_up 失败），
+	 * 且 net_config 的同步等待会被看门狗复位。改由 bsp_eth_phy.c 在链路就绪后
+	 * 非阻塞地 net_if_up() + 添加地址。*/
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();

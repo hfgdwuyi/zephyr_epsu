@@ -311,39 +311,45 @@ static void linkMonHandler(struct k_work *work)
 			struct net_in_addr *ifaddr;
 
 			if (iface != NULL) {
-				/* main 里 net_if_up() 在链路起来前会失败（早期启动时 carrier 还没拉），
-				 * 这里在 carrier 就绪后补一次，确保接口确实 up。*/
+				/* ① 链路就绪后把接口拉起来（启动早期调用会失败：carrier 还没拉）*/
 				if (net_if_is_carrier_ok(iface) && !net_if_is_up(iface)) {
 					(void)net_if_up(iface);
 				}
+
+				/* ② 接口 up 之后再配地址 —— 与 Zephyr net_config 的时序一致。此前
+				 * 地址是在接口未起时加的，导致收到"问本机 IP"的 ARP 请求不应答。*/
+				if (net_if_is_up(iface)) {
+					struct net_in_addr a;
+					struct net_in_addr m;
+
+					if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_ADDR, &a) == 0) {
+						ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
+						if (ifaddr == NULL ||
+						    net_if_ipv4_get_global_addr(iface,
+										NET_ADDR_PREFERRED) == NULL) {
+							if (ifaddr != NULL) {
+								(void)net_if_ipv4_addr_rm(iface, &a);
+							}
+							if (net_if_ipv4_addr_add(iface, &a, NET_ADDR_MANUAL, 0) != NULL) {
+								if (net_addr_pton(AF_INET,
+										  CONFIG_NET_CONFIG_MY_IPV4_NETMASK,
+										  &m) == 0) {
+									(void)net_if_ipv4_set_netmask_by_addr(iface, &a, &m);
+								}
+							}
+							printk("           NET: ipv4 %s configured -> %s\r\n",
+							       CONFIG_NET_CONFIG_MY_IPV4_ADDR,
+							       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL)
+								       ? "PREFERRED" : "not preferred");
+						}
+					}
+				}
+
 				ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
 				if (ifaddr != NULL) {
 					snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
 						 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
 						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
-				}
-
-				/* ARP 层只认 NET_ADDR_PREFERRED 的地址（if_get_addr）：若地址是在
-				 * 接口起来之前加的，状态可能不是 PREFERRED → 收到"问本机 IP"的 ARP
-				 * 请求会被静默丢弃、不回包。这里检测并摘掉重加一次自愈。*/
-				if (net_if_is_up(iface) && ifaddr != NULL &&
-				    net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) == NULL) {
-					struct net_in_addr a;
-					struct net_in_addr m;
-
-					if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_ADDR, &a) == 0) {
-						(void)net_if_ipv4_addr_rm(iface, &a);
-						if (net_if_ipv4_addr_add(iface, &a, NET_ADDR_MANUAL, 0) != NULL) {
-							if (net_addr_pton(AF_INET,
-									  CONFIG_NET_CONFIG_MY_IPV4_NETMASK, &m) == 0) {
-								(void)net_if_ipv4_set_netmask_by_addr(iface, &a, &m);
-							}
-						}
-						printk("           NET: re-add ipv4 %s -> %s\r\n",
-						       CONFIG_NET_CONFIG_MY_IPV4_ADDR,
-						       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL)
-							       ? "PREFERRED" : "still not preferred");
-					}
 				}
 			}
 			if (iface != NULL) {
