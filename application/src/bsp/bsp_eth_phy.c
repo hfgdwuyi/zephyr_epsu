@@ -29,6 +29,7 @@
 #define REG_PHYID2 0x03u
 #define REG_OMSO   0x16u /* Operation Mode Strap Override */
 #define REG_CTRL2  0x1Fu /* bit7 = REF_CLK_SEL */
+#define REG_ANLPAR 0x05u /* 对方（Link Partner）能力：全 0 表示没收到任何链路脉冲 */
 
 #define BMCR_RESET         BIT(15)
 #define BMCR_ANENABLE      BIT(12)
@@ -219,13 +220,16 @@ static uint8_t linkMonCount;
 
 static void linkMonHandler(struct k_work *work)
 {
-	uint16_t bmsr = 0, bmcr = 0;
+	uint16_t bmsr = 0, bmcr = 0, anlpar = 0;
 	ARG_UNUSED(work);
 
 	if (phyRd(REG_BMSR, &bmsr) == 0 && phyRd(REG_BMCR, &bmcr) == 0) {
-		printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u\r\n",
+		(void)phyRd(REG_ANLPAR, &anlpar);
+		printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u"
+		       " | ANLPAR=0x%04X %s\r\n",
 		       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,
-		       (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, bmcr, (bmcr >> 12) & 1u);
+		       (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, bmcr, (bmcr >> 12) & 1u,
+		       anlpar, (anlpar == 0) ? "(没收到任何链路脉冲/无对端)" : "(对端有应答)");
 	}
 
 	if (++linkMonCount < 12) {
