@@ -169,7 +169,8 @@ static void cmdHelp(void)
 		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
 		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
 		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n"
-		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n");
+		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n"
+		  "  ethloop                 - run PHY internal loopback self-test\r\n");
 }
 
 static void cmdInfo(void)
@@ -1163,6 +1164,10 @@ static void uartCmdExecute(char *cmdline)
 		cmdNetInfo();
 	} else if (strcmp(cmd, "ethpin") == 0) {
 		cmdEthPin(args);
+	} else if (strcmp(cmd, "ethloop") == 0) {
+		/* 立刻跑一次 PHY 内部环回自测：验证 MCU<->PHY 的 RMII 连线 */
+		bspEthPhyLoopbackTestStart();
+		uartTxStr("OK PHY loopback self-test started (see ETH-LOOP-RESULT)\r\n");
 	} else if (strcmp(cmd, "nettest") == 0) {
 		/* 立刻发一个 UDP 给 Mac（触发 ARP 广播），便于与 Mac 侧 tcpdump 对齐 */
 		(void)bspEthLinkTestOnce();

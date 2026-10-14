@@ -314,6 +314,7 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   收不到                  ⇒ 这两组连线中断路/接错 ✗（"能收不能发"的根因）
  * 环回期间对端(交换机/Mac)的链路会短暂断开，测完自动恢复并重启自协商。*/
 static void phyLoopbackSelfTest(void);
+static void phyLoopbackSelfTestStart(void);
 
 /* 环回自测结果：持久保存，跟随链路监视行一起打印（日志缓冲会丢单条消息，
  * 但这条会反复出现，确保一定能看到）*/
@@ -334,6 +335,15 @@ static void phyLoopThreadFn(void *a, void *b, void *c)
 	bspWtdgFeed();
 	phyLoopbackSelfTest();
 	bspWtdgFeed();
+}
+
+/* 开机自动跑一次环回自测？bring-up 阶段置 1；正式使用建议置 0，
+ * 需要时串口敲 ethloop 手动触发（避免每次开机链路中断约 3 秒）。*/
+#define ETH_LOOPBACK_TEST_ON_BOOT 1
+
+void bspEthPhyLoopbackTestStart(void)
+{
+	phyLoopbackSelfTestStart();
 }
 
 static void phyLoopbackSelfTestStart(void)
@@ -544,7 +554,9 @@ static void linkMonHandler(struct k_work *work)
 				}
 			}
 			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
+#if ETH_LOOPBACK_TEST_ON_BOOT
 				phyLoopbackSelfTestStart();   /* 链路首次 up 时启动一次性环回自测线程 */
+#endif
 				/* 链路刚 up 时打印一次 MAC 侧关键寄存器：
 				 * AHB1ENR 的 ETH1MAC/TX/RX 门控、MACCR 的 TE/RE、DMAMR 的 SWR、
 				 * MACPFR（地址过滤）——用来区分"能收不能发"是门控/TE 没置位还是引脚侧。*/
