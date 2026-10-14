@@ -99,8 +99,8 @@ void bspEthPhyDump(const char *tag)
 
 	printk("            OMSO=0x%04X (factory=%u rmii=%u) CTRL2=0x%04X (refclk_sel=%u %s)\r\n",
 	       omso, (omso >> 15) & 1u, (omso >> 1) & 1u, ctrl2, refclk_out,
-	       refclk_out ? "<- 危险: PHY 正驱动 REF_CLK(100MHz)，勿与晶振并接!" :
-			    "(输入模式: 安全, REF_CLK 可并到 50MHz 网络)");
+	       refclk_out ? "<- 危险: PHY 正驱动 REF_CLK(2xXI=100MHz)!" :
+			    "(未输出; 手册定义 REF_CLK 为输出脚，保持悬空，切勿灌入 50MHz)");
 }
 
 /* MAC 初始化之前，自己把 MDIO 通路搭起来（eth 驱动的 pinctrl/时钟此时还没跑）*/
