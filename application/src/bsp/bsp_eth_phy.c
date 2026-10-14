@@ -193,6 +193,15 @@ int bspEthPhyRefix(void)
 	}
 
 	if (changed) {
+		/* 重写 OMSO/CTRL2 会打断 PHY 正在进行的自协商（上一版实测：不重启则
+		 * 通用 PHY 驱动报 auto-negotiate timeout），所以这里重新拉起一次。*/
+		uint16_t bmcr = 0;
+
+		if (phyRd(REG_BMCR, &bmcr) == 0) {
+			(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BMCR_RESET) |
+							 BMCR_ANENABLE | BMCR_ANRESTART));
+		}
+		printk("ETH-PHY: refix done, autoneg restarted\r\n");
 		bspEthPhyDump("refix");
 	}
 
