@@ -315,6 +315,10 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  * 环回期间对端(交换机/Mac)的链路会短暂断开，测完自动恢复并重启自协商。*/
 static void phyLoopbackSelfTest(void);
 
+/* 环回自测结果：持久保存，跟随链路监视行一起打印（日志缓冲会丢单条消息，
+ * 但这条会反复出现，确保一定能看到）*/
+static const char *phyLoopResult = "?";   /* ? / OK / FAIL / NOSOCK */
+
 /* 环回自测放到独立线程（4KB 栈）里跑：它要调 socket/poll、会阻塞数百毫秒，
  * 放在系统工作队列里既会饿死其它 work，也可能爆栈触发复位。*/
 K_THREAD_STACK_DEFINE(phyLoopStack, 4096);
@@ -369,6 +373,7 @@ static void phyLoopbackSelfTest(void)
 
 	fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (fd < 0) {
+		phyLoopResult = "NOSOCK";
 		printk("ETH-LOOP: socket 创建失败 (%d)\r\n", errno);
 		goto restore;
 	}
@@ -404,14 +409,18 @@ static void phyLoopbackSelfTest(void)
 			n = zsock_recv(fd, rxbuf, sizeof(rxbuf), 0);
 			if (n == (int)sizeof(payload) &&
 			    memcmp(rxbuf, payload, sizeof(payload)) == 0) {
+				phyLoopResult = "OK";
 				printk("ETH-LOOP: 收到自己发出的帧 ✓ "
 				       "=> MCU<->PHY 的 RMII 收发连线正常\r\n");
+				printk("ETH-LOOP-RESULT: OK\r\n");
 			} else {
 				printk("ETH-LOOP: 收到帧但内容不符 (n=%d)，需人工确认\r\n", n);
 			}
 		} else {
+			phyLoopResult = "FAIL";
 			printk("ETH-LOOP: 超时未收到自己的帧 ✗ "
 			       "=> MCU<->PHY 的 RMII 连线有断/接错\r\n");
+			printk("ETH-LOOP-RESULT: FAIL\r\n");
 		}
 	}
 	zsock_close(fd);
@@ -571,11 +580,13 @@ static void linkMonHandler(struct k_work *work)
 			if (iface != NULL) {
 				struct net_linkaddr *ll = net_if_get_link_addr(iface);
 
-				printk("           NET: idx=%d iface=%s carrier=%s pref=%u ipv4=%s mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+				printk("           NET: idx=%d iface=%s carrier=%s pref=%u loop=%s ipv4=%s"
+				       " mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
 				       net_if_get_by_iface(iface),
 				       net_if_is_up(iface) ? "up" : "down",
 				       net_if_is_carrier_ok(iface) ? "ok" : "off",
-				       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL) ? 1u : 0u, ip,
+				       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL) ? 1u : 0u,
+				       phyLoopResult, ip,
 				       (ll && ll->len >= 6) ? ll->addr[0] : 0, (ll && ll->len >= 6) ? ll->addr[1] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[2] : 0, (ll && ll->len >= 6) ? ll->addr[3] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[4] : 0, (ll && ll->len >= 6) ? ll->addr[5] : 0);
