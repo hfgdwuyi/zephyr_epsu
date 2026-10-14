@@ -18,6 +18,7 @@
 
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/socket.h>
 
 #include <stm32h7xx_hal.h>
 #include <stm32h7xx_ll_gpio.h>
@@ -240,6 +241,54 @@ int bspEthPhyRefix(void)
 /* POST_KERNEL 61：所有设备（含 60 的 eth 与通用 PHY 驱动）初始化之后 */
 SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
 
+/* ---- 板子主动链路自测 ----
+ * 对 ETH_LINKTEST_PEER 发一个 UDP 包：内核会先发 ARP 请求（广播），
+ * 于是**在 Mac 侧 tcpdump 就能单独判定整条链路**：
+ *   ① 看到板子发的 "who-has 192.168.1.10"      → 板子 TX 正常 ✓
+ *   ② 看到 Mac 回的 ARP reply                   → 对端正常 ✓
+ *   ③ 随后看到板子发的 UDP 帧（源 02:80:e1:1c:0e:d5）→ 板子 RX 收到 ARP 应答 ✓
+ * 三步齐全 = 二层双向完全正常，问题只会出在 ARP 应答/ICMP 这类上层逻辑。*/
+#define ETH_LINKTEST_PEER "192.168.1.10"
+#define ETH_LINKTEST_MAX  20
+
+static struct k_work_delayable linkTestWork;
+static uint8_t linkTestCount;
+
+static void linkTestHandler(struct k_work *work)
+{
+	struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons(9) };
+	int fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	int ret = -1;
+	int err = 0;
+
+	ARG_UNUSED(work);
+
+	if (fd >= 0) {
+		(void)zsock_fcntl(fd, ZVFS_F_SETFL, ZVFS_O_NONBLOCK);
+		if (zsock_inet_pton(AF_INET, ETH_LINKTEST_PEER, &peer.sin_addr) == 1) {
+			static const char msg[] = "ethlinktest";
+
+			ret = zsock_sendto(fd, msg, sizeof(msg), 0,
+					   (struct sockaddr *)&peer, sizeof(peer));
+			err = (ret < 0) ? errno : 0;
+		}
+		zsock_close(fd);
+	}
+
+	printk("ETH-LINKTEST[%u]: udp->%s ret=%d errno=%d\r\n",
+	       linkTestCount, ETH_LINKTEST_PEER, ret, err);
+
+	if (++linkTestCount < ETH_LINKTEST_MAX) {
+		k_work_reschedule(&linkTestWork, K_SECONDS(2));
+	}
+}
+
+static void linkTestStart(void)
+{
+	k_work_init_delayable(&linkTestWork, linkTestHandler);
+	k_work_reschedule(&linkTestWork, K_SECONDS(5));
+}
+
 /* ---- 开机后链路监视（bring-up 定位用）----
  * 上电 50ms 时 BMSR 的 link 位必然为 0（自协商要 1~3 秒），单看启动日志容易误判；
  * 这里每 2 秒报一次实时链路/自协商状态，共 24 秒。*/
@@ -335,3 +384,30 @@ static int linkMonStart(void)
 }
 
 SYS_INIT(linkMonStart, APPLICATION, 0);
+
+/* 链路起来后开始主动自测（carrier ok 才发，避免早期无谓的 ARP 风暴）*/
+static void linkTestKick(struct k_work *work);
+
+static struct k_work_delayable linkTestKickWork;
+
+static void linkTestKick(struct k_work *work)
+{
+	struct net_if *iface = net_if_get_default();
+
+	ARG_UNUSED(work);
+
+	if (iface != NULL && net_if_is_carrier_ok(iface)) {
+		linkTestStart();
+	} else {
+		k_work_reschedule(&linkTestKickWork, K_SECONDS(1));
+	}
+}
+
+static int linkTestKickInit(void)
+{
+	k_work_init_delayable(&linkTestKickWork, linkTestKick);
+	k_work_reschedule(&linkTestKickWork, K_SECONDS(4));
+	return 0;
+}
+
+SYS_INIT(linkTestKickInit, APPLICATION, 1);
