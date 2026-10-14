@@ -125,9 +125,53 @@ static void mdioBringUp(void)
 	       (unsigned int)hethMdio.Instance->MACMDIOAR);
 }
 
+/* ---- 开机自动：ETH TX 三个引脚(GP11/TX_EN, PG13/TXD0, PG12/TXD1)的 GPIO 自检 ----
+ * 在 eth 驱动(60)配置 pinctrl 之前，把引脚当普通推挽输出推高/拉低，然后读回
+ * IDR（引脚真实电平）：
+ *   推高→IDR=1 且 推低→IDR=0  → 引脚驱动正常（问题在到 PHY 的连线或更后面）
+ *   推高→IDR=0 或 推低→IDR=1  → 引脚被外部拉偏/短路（硬件问题）
+ * 这样做无需串口敲命令，结果直接出现在启动日志里。*/
+static void txPinsSelfTest(void)
+{
+	static const uint8_t pin_no[] = { 11, 13, 12 };
+	static const char *const pin_name[] = { "TX_EN/PG11", "TXD0/PG13", "TXD1/PG12" };
+
+	/* 此时 eth 驱动的 pinctrl 还没跑，GPIOG 时钟需要自己开 */
+	__HAL_RCC_GPIOG_CLK_ENABLE();
+
+	for (size_t i = 0; i < ARRAY_SIZE(pin_no); i++) {
+		uint32_t mask = BIT(pin_no[i]);
+		unsigned int idr_hi, idr_lo;
+
+		LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_OUTPUT);
+		LL_GPIO_SetPinOutputType(GPIOG, mask, LL_GPIO_OUTPUT_PUSHPULL);
+		LL_GPIO_SetPinSpeed(GPIOG, mask, LL_GPIO_SPEED_FREQ_LOW);
+		LL_GPIO_SetPinPull(GPIOG, mask, LL_GPIO_PULL_NO);
+
+		LL_GPIO_SetOutputPin(GPIOG, mask);
+		k_busy_wait(50);
+		idr_hi = (unsigned int)((GPIOG->IDR >> pin_no[i]) & 1u);
+
+		LL_GPIO_ResetOutputPin(GPIOG, mask);
+		k_busy_wait(50);
+		idr_lo = (unsigned int)((GPIOG->IDR >> pin_no[i]) & 1u);
+
+		printk("ETHPIN %-10s drive-hi->IDR=%u drive-lo->IDR=%u  %s\r\n",
+		       pin_name[i], idr_hi, idr_lo,
+		       (idr_hi == 1u && idr_lo == 0u) ? "OK(引脚驱动正常)"
+						      : "<- 引脚被外部拉偏/短路!");
+	}
+
+	printk("ETHPIN GPIOG: MODER=0x%08X ODR=0x%08X IDR=0x%08X AFR[1]=0x%08X\r\n",
+	       (unsigned int)GPIOG->MODER, (unsigned int)GPIOG->ODR,
+	       (unsigned int)GPIOG->IDR, (unsigned int)GPIOG->AFR[1]);
+}
+
 int bspEthPhyFixup(void)
 {
 	uint16_t id1 = 0, id2 = 0, omso = 0, ctrl2 = 0, bmcr = 0, omsoRst = 0;
+
+	txPinsSelfTest();   /* 自动做一次 ETH TX 引脚自检（开机日志里给结论）*/
 
 	mdioBringUp();
 
