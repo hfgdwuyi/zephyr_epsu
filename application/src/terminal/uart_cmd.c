@@ -36,6 +36,7 @@
 #include <zephyr/drivers/can.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/phy.h>
 #include <stm32h7xx.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/sys/printk.h>
@@ -409,6 +410,23 @@ static void cmdNetInfo(void)
 			snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
 				 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
 				 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
+		}
+	}
+
+	{
+		/* KSZ8081 关键寄存器：0x16=OMSO(strap 覆盖, bit15=factory mode),
+		 * 0x1F=CTRL2(bit7=REF_CLK_SEL), 0x01=BMSR(链路/自协商) */
+		const struct device *phy = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(eth_phy));
+		uint32_t omso = 0, ctrl2 = 0, bmsr = 0;
+
+		if (phy != NULL && device_is_ready(phy)) {
+			(void)phy_read(phy, 0x16, &omso);
+			(void)phy_read(phy, 0x1F, &ctrl2);
+			(void)phy_read(phy, 0x01, &bmsr);
+			printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)  BMSR=0x%04X\r\n",
+			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u, bmsr);
+		} else {
+			printk("PHY: device not ready\r\n");
 		}
 	}
 
