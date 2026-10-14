@@ -307,6 +307,8 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   ② 看到 Mac 回的 ARP reply                   → 对端正常 ✓
  *   ③ 随后看到板子发的 UDP 帧（源 02:80:e1:1c:0e:d5）→ 板子 RX 收到 ARP 应答 ✓
  * 三步齐全 = 二层双向完全正常，问题只会出在 ARP 应答/ICMP 这类上层逻辑。*/
+static volatile bool txWaveRunning = true;   /* ethtoggle 命令会置 false，停止循环波形 */
+
 /* ---- 开机自动依次输出三个 ETH TX 引脚的方波（MCU 为 BGA 探不到 MCU 引脚时）----
  * 依次在 TX_EN/PG11、TXD0/PG13、TXD1/PG12 上输出 1Hz 方波各 8 秒（日志标明当前是
  * 哪个脚），在 **PHY 一侧** 用万用表量对应管脚：跟着 0/3.3V 跳 = 该网络通；
@@ -329,7 +331,9 @@ static void txWaveThreadFn(void *a, void *b, void *c)
 	k_msleep(5000);                       /* 等启动日志打完再开始 */
 	__HAL_RCC_GPIOG_CLK_ENABLE();
 
-	for (int i = 0; i < 3; i++) {
+	for (unsigned int cycle = 1; txWaveRunning; cycle++) {
+		printk("ETHTGL: ===== 第 %u 轮开始（每脚 15 秒，循环输出）=====\r\n", cycle);
+		for (int i = 0; txWaveRunning && i < 3; i++) {
 		uint32_t mask = BIT(pins[i]);
 
 		LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_OUTPUT);
@@ -337,20 +341,21 @@ static void txWaveThreadFn(void *a, void *b, void *c)
 		LL_GPIO_SetPinSpeed(GPIOG, mask, LL_GPIO_SPEED_FREQ_LOW);
 		LL_GPIO_SetPinPull(GPIOG, mask, LL_GPIO_PULL_NO);
 
-		printk("ETHTGL: >>> 现在 %s 输出 1Hz 方波，请用万用表量 PHY 侧对应脚（8 秒）\r\n",
-		       names[i]);
-		for (int k = 0; k < 16; k++) {          /* 8 秒 = 16 × 500ms */
-			LL_GPIO_TogglePin(GPIOG, mask);
-			bspWtdgFeed();
-			k_msleep(500);
+			printk("ETHTGL: >>> 现在 %s 输出 1Hz 方波，请量 PHY 侧对应脚（15 秒）\r\n",
+			       names[i]);
+			for (int k = 0; txWaveRunning && k < 30; k++) {   /* 15 秒 = 30 × 500ms */
+				LL_GPIO_TogglePin(GPIOG, mask);
+				bspWtdgFeed();
+				k_msleep(500);
+			}
+			LL_GPIO_ResetOutputPin(GPIOG, mask);
+			LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_ALTERNATE);
+			LL_GPIO_SetAFPin_8_15(GPIOG, mask, LL_GPIO_AF_11);
+			printk("ETHTGL: <<< %s 结束，恢复 AF11\r\n", names[i]);
 		}
-		LL_GPIO_ResetOutputPin(GPIOG, mask);
-		LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_ALTERNATE);
-		LL_GPIO_SetAFPin_8_15(GPIOG, mask, LL_GPIO_AF_11);
-		printk("ETHTGL: <<< %s 结束，恢复 AF11\r\n", names[i]);
 	}
 
-	printk("ETHTGL: 三个 TX 引脚波形输出完毕（跟着跳=通，不动=断）\r\n");
+	printk("ETHTGL: 循环波形已停止（全部恢复 AF11）\r\n");
 }
 
 static void txWaveStart(void)
@@ -401,10 +406,12 @@ void bspEthTxToggle(uint8_t pin)
 	}
 
 	if (pin > 2) {
+		txWaveRunning = false;      /* 同时停掉开机循环波形线程 */
 		printk("ETHTOGGLE: 已停止，引脚恢复 AF11\r\n");
 		return;
 	}
 
+	txWaveRunning = false;          /* 手动模式优先，停掉循环波形线程 */
 	__HAL_RCC_GPIOG_CLK_ENABLE();
 	txToggleIdx = (int8_t)pin;
 	txToggleLevel = false;
