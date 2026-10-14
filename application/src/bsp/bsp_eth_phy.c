@@ -374,6 +374,9 @@ __maybe_unused static void txWaveStart(void)
  * 计数不变 => MAC/DMA 根本没发   => 问题在驱动/MAC 配置侧 */
 #define ETH_MMC_TXGPKTIS  BIT(21)
 
+/* MMC 发送计数增量：持久保存并跟随 NET 行反复打印，避免被日志洪水吞掉 */
+static char ethMmcDelta[24] = "?";
+
 void bspEthMmcTxTest(void)
 {
 	static const char payload[] = "ethmmc";
@@ -411,10 +414,15 @@ void bspEthMmcTxTest(void)
 	printk("ETHMMC: 广播发包 %d 个 | TXGPKTIS(前/后)=%u/%u | TX_PKT_GOOD %u -> %u (%+d)\r\n",
 	       sent, (tir0 & ETH_MMC_TXGPKTIS) ? 1u : 0u, (tir1 & ETH_MMC_TXGPKTIS) ? 1u : 0u,
 	       (unsigned int)cnt0, (unsigned int)cnt1, (int)(cnt1 - cnt0));
+	(void)snprintk(ethMmcDelta, sizeof(ethMmcDelta), "%+d",
+		       (int)(cnt1 - cnt0));
+
 	printk("ETHMMC: %s\r\n",
 	       (cnt1 != cnt0 || (tir1 & ETH_MMC_TXGPKTIS)) ?
 		"=> MAC 已把帧发出（问题在 PHY 侧，考虑换 PHY）" :
 		"=> MAC 没有发出任何帧（问题在 MAC/DMA/驱动侧）");
+	printk("ETHMMC-RESULT: tx_pkt_good_delta=%s %s\r\n", ethMmcDelta,
+	       (cnt1 != cnt0 || (tir1 & ETH_MMC_TXGPKTIS)) ? "MAC_TX_OK" : "MAC_TX_NONE");
 }
 
 /* ---- TX 引脚慢方波输出（MCU 为 BGA、探不到 MCU 引脚时用）----
@@ -763,13 +771,13 @@ static void linkMonHandler(struct k_work *work)
 			if (iface != NULL) {
 				struct net_linkaddr *ll = net_if_get_link_addr(iface);
 
-				printk("           NET: idx=%d iface=%s carrier=%s pref=%u loop=%s ipv4=%s"
+				printk("           NET: idx=%d iface=%s carrier=%s pref=%u loop=%s mmc=%s ipv4=%s"
 				       " mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
 				       net_if_get_by_iface(iface),
 				       net_if_is_up(iface) ? "up" : "down",
 				       net_if_is_carrier_ok(iface) ? "ok" : "off",
 				       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL) ? 1u : 0u,
-				       phyLoopResult, ip,
+				       phyLoopResult, ethMmcDelta, ip,
 				       (ll && ll->len >= 6) ? ll->addr[0] : 0, (ll && ll->len >= 6) ? ll->addr[1] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[2] : 0, (ll && ll->len >= 6) ? ll->addr[3] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[4] : 0, (ll && ll->len >= 6) ? ll->addr[5] : 0);
