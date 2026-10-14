@@ -307,6 +307,60 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   ② 看到 Mac 回的 ARP reply                   → 对端正常 ✓
  *   ③ 随后看到板子发的 UDP 帧（源 02:80:e1:1c:0e:d5）→ 板子 RX 收到 ARP 应答 ✓
  * 三步齐全 = 二层双向完全正常，问题只会出在 ARP 应答/ICMP 这类上层逻辑。*/
+/* ---- 开机自动依次输出三个 ETH TX 引脚的方波（MCU 为 BGA 探不到 MCU 引脚时）----
+ * 依次在 TX_EN/PG11、TXD0/PG13、TXD1/PG12 上输出 1Hz 方波各 8 秒（日志标明当前是
+ * 哪个脚），在 **PHY 一侧** 用万用表量对应管脚：跟着 0/3.3V 跳 = 该网络通；
+ * 纹丝不动 = 断线/虚焊。全部结束后恢复 AF11，以太网恢复正常工作。
+ * bring-up 结束可把宏置 0（或用手动命令 ethtoggle）。*/
+#define ETH_TXPIN_WAVE_ON_BOOT 1
+
+K_THREAD_STACK_DEFINE(txWaveStack, 1536);
+static struct k_thread txWaveThread;
+
+static void txWaveThreadFn(void *a, void *b, void *c)
+{
+	static const uint8_t pins[3] = { 11, 13, 12 };
+	static const char *const names[3] = { "TX_EN/PG11", "TXD0/PG13", "TXD1/PG12" };
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	k_msleep(5000);                       /* 等启动日志打完再开始 */
+	__HAL_RCC_GPIOG_CLK_ENABLE();
+
+	for (int i = 0; i < 3; i++) {
+		uint32_t mask = BIT(pins[i]);
+
+		LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_OUTPUT);
+		LL_GPIO_SetPinOutputType(GPIOG, mask, LL_GPIO_OUTPUT_PUSHPULL);
+		LL_GPIO_SetPinSpeed(GPIOG, mask, LL_GPIO_SPEED_FREQ_LOW);
+		LL_GPIO_SetPinPull(GPIOG, mask, LL_GPIO_PULL_NO);
+
+		printk("ETHTGL: >>> 现在 %s 输出 1Hz 方波，请用万用表量 PHY 侧对应脚（8 秒）\r\n",
+		       names[i]);
+		for (int k = 0; k < 16; k++) {          /* 8 秒 = 16 × 500ms */
+			LL_GPIO_TogglePin(GPIOG, mask);
+			bspWtdgFeed();
+			k_msleep(500);
+		}
+		LL_GPIO_ResetOutputPin(GPIOG, mask);
+		LL_GPIO_SetPinMode(GPIOG, mask, LL_GPIO_MODE_ALTERNATE);
+		LL_GPIO_SetAFPin_8_15(GPIOG, mask, LL_GPIO_AF_11);
+		printk("ETHTGL: <<< %s 结束，恢复 AF11\r\n", names[i]);
+	}
+
+	printk("ETHTGL: 三个 TX 引脚波形输出完毕（跟着跳=通，不动=断）\r\n");
+}
+
+static void txWaveStart(void)
+{
+	(void)k_thread_create(&txWaveThread, txWaveStack,
+			      K_THREAD_STACK_SIZEOF(txWaveStack),
+			      txWaveThreadFn, NULL, NULL, NULL,
+			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+}
+
 /* ---- TX 引脚慢方波输出（MCU 为 BGA、探不到 MCU 引脚时用）----
  * 把某根 ETH TX 引脚配成推挽输出并以 0.5Hz 翻转，PHY 一侧用万用表即可看到 0/3.3V
  * 交替：跟着变 → 该网络通；纹丝不动（悬空）→ 断线/虚焊。*/
@@ -397,7 +451,7 @@ static void phyLoopThreadFn(void *a, void *b, void *c)
 
 /* 开机自动跑一次环回自测？bring-up 阶段置 1；正式使用建议置 0，
  * 需要时串口敲 ethloop 手动触发（避免每次开机链路中断约 3 秒）。*/
-#define ETH_LOOPBACK_TEST_ON_BOOT 1
+#define ETH_LOOPBACK_TEST_ON_BOOT 0   /* 结论已得到(FAIL)；改用手动 ethloop，避免与引脚波形测试互相干扰 */
 
 void bspEthPhyLoopbackTestStart(void)
 {
@@ -714,3 +768,12 @@ static int linkTestKickInit(void)
 }
 
 SYS_INIT(linkTestKickInit, APPLICATION, 1);
+
+#if ETH_TXPIN_WAVE_ON_BOOT
+static int txWaveInit(void)
+{
+	txWaveStart();
+	return 0;
+}
+SYS_INIT(txWaveInit, APPLICATION, 2);
+#endif
