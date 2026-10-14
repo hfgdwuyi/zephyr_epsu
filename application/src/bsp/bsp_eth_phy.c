@@ -419,6 +419,75 @@ void bspEthRefClkOut(unsigned int enable)
 		"(未输出，安全默认值)");
 }
 
+/* ---- 强行驱动 RMII 发送总线：TX_EN 常高 + TXD0/TXD1 1Hz 翻转 ----
+ * 目的：绕过 MAC/驱动，直接让 PHY 收到"发送数据"的请求，判断 PHY 内部数据通路
+ * 到底通不通。判据不是 MDI 上有没有信号（idle 符号一直有），而是**对端链路是否掉**：
+ *   掉链路 => PHY 真把数据发出去了（数据通路好）
+ *   链路保持 => PHY 完全忽略 TXD/TX_EN（芯片内部数据通路坏）
+ * 注意：期间以太网失效，ethdata 0 或重启恢复。*/
+static struct k_work_delayable txDataWork;
+static bool txDataOn;
+static bool txDataLevel;
+
+static void txDataSetAf11(void)
+{
+	static const uint8_t pins[3] = { 11, 13, 12 };
+
+	for (int i = 0; i < 3; i++) {
+		LL_GPIO_SetPinMode(GPIOG, BIT(pins[i]), LL_GPIO_MODE_ALTERNATE);
+		LL_GPIO_SetAFPin_8_15(GPIOG, BIT(pins[i]), LL_GPIO_AF_11);
+	}
+}
+
+static void txDataHandler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	if (!txDataOn) {
+		return;
+	}
+	txDataLevel = !txDataLevel;
+
+	/* TX_EN(PG11) 常高：持续请求发送；TXD0(PG13)/TXD1(PG12) 1Hz 翻转 */
+	LL_GPIO_SetOutputPin(GPIOG, BIT(11));
+	if (txDataLevel) {
+		LL_GPIO_SetOutputPin(GPIOG, BIT(13) | BIT(12));
+	} else {
+		LL_GPIO_ResetOutputPin(GPIOG, BIT(13) | BIT(12));
+	}
+	k_work_reschedule(&txDataWork, K_MSEC(500));
+}
+
+void bspEthTxDriveData(unsigned int enable)
+{
+	static const uint8_t pins[3] = { 11, 13, 12 };
+
+	__HAL_RCC_GPIOG_CLK_ENABLE();
+
+	if (!enable) {
+		txDataOn = false;
+		(void)k_work_cancel_delayable(&txDataWork);
+		txDataSetAf11();
+		printk("ETH-TXDATA: 停止，三个引脚恢复 AF11\r\n");
+		return;
+	}
+
+	for (int i = 0; i < 3; i++) {
+		LL_GPIO_SetPinMode(GPIOG, BIT(pins[i]), LL_GPIO_MODE_OUTPUT);
+		LL_GPIO_SetPinOutputType(GPIOG, BIT(pins[i]), LL_GPIO_OUTPUT_PUSHPULL);
+		LL_GPIO_SetPinSpeed(GPIOG, BIT(pins[i]), LL_GPIO_SPEED_FREQ_LOW);
+		LL_GPIO_SetPinPull(GPIOG, BIT(pins[i]), LL_GPIO_PULL_NO);
+		LL_GPIO_ResetOutputPin(GPIOG, BIT(pins[i]));
+	}
+
+	txDataOn = true;
+	txDataLevel = false;
+	k_work_init_delayable(&txDataWork, txDataHandler);
+	k_work_reschedule(&txDataWork, K_MSEC(500));
+	printk("ETH-TXDATA: TX_EN(PG11)=常高, TXD0(PG13)/TXD1(PG12)=1Hz 方波\r\n");
+	printk("ETH-TXDATA: 请看 **Mac 侧链路**：掉链路=PHY 真在发数据；保持=PHY 忽略数据\r\n");
+}
+
 /* ---- PHY 全寄存器 dump（0x00..0x1F）：与手册逐一对照，排除"某个使能位是关的"---- */
 void bspEthPhyDumpAll(void)
 {

@@ -180,7 +180,8 @@ static void cmdHelp(void)
 		  "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
 		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
-		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n");
+		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n"
+		  "  ethdata <0|1>           - force RMII TX (TX_EN high, TXD0/1 1Hz) to test PHY data path\r\n");
 }
 
 static void cmdInfo(void)
@@ -1215,6 +1216,9 @@ static void uartCmdExecute(char *cmdline)
 		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
 		bspEthMmcTxTest();
 		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
+	} else if (strcmp(cmd, "ethdata") == 0) {
+		/* ethdata 1|0 —— 强行驱动发送总线，用对端链路判断 PHY 数据通路 */
+		bspEthTxDriveData((args != NULL && args[0] == '1') ? 1u : 0u);
 	} else if (strcmp(cmd, "phystrap") == 0) {
 		/* 软复位 PHY 回 strap 默认、不写任何寄存器（reboot 恢复）*/
 		bspEthPhyToStrapDefault();
