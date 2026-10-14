@@ -39,6 +39,7 @@
 #include <zephyr/net/phy.h>
 #include "bsp_eth_phy.h"
 #include <stm32h7xx.h>
+#include <stm32h7xx_ll_gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
@@ -167,7 +168,8 @@ static void cmdHelp(void)
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
 		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
 		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
-		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n");
+		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n"
+		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n");
 }
 
 static void cmdInfo(void)
@@ -396,6 +398,35 @@ static void cmdGetDin(void)
 /* can — CANopen 节点状态、总线健康与心跳自证。
  * 回环模式（can loopback）下 rxhb 计数增长即证明
  * 节点确实在发送 boot-up/心跳帧。 */
+/* ethpin — 把 ETH_TX_EN(PG11) 当普通 GPIO 驱动，用万用表判定
+ * "MCU 引脚/焊接" 与 "PG11↔PHY TX_EN 连线" 哪一侧有问题。
+ *   ethpin 1  → 推挽输出高（应量到 ≈3.3V）
+ *   ethpin 0  → 推挽输出低（应量到 ≈0V）
+ *   ethpin af → 恢复 AF11（交还以太网；否则重启也能恢复）
+ * 注意：切入 GPIO 后以太网会失效，直到 af/重启。*/
+static void cmdEthPin(const char *args)
+{
+	if (args != NULL && strstr(args, "af") != NULL) {
+		LL_GPIO_SetPinMode(GPIOG, LL_GPIO_PIN_11, LL_GPIO_MODE_ALTERNATE);
+		LL_GPIO_SetAFPin_8_15(GPIOG, LL_GPIO_PIN_11, LL_GPIO_AF_11);
+		uartTxStr("OK PG11 -> AF11 (Ethernet TX_EN)\r\n");
+		return;
+	}
+
+	LL_GPIO_SetPinMode(GPIOG, LL_GPIO_PIN_11, LL_GPIO_MODE_OUTPUT);
+	LL_GPIO_SetPinOutputType(GPIOG, LL_GPIO_PIN_11, LL_GPIO_OUTPUT_PUSHPULL);
+	LL_GPIO_SetPinSpeed(GPIOG, LL_GPIO_PIN_11, LL_GPIO_SPEED_FREQ_LOW);
+	LL_GPIO_SetPinPull(GPIOG, LL_GPIO_PIN_11, LL_GPIO_PULL_NO);
+
+	if (args != NULL && strstr(args, "0") != NULL) {
+		LL_GPIO_ResetOutputPin(GPIOG, LL_GPIO_PIN_11);
+		uartTxStr("OK PG11 -> GPIO output LOW (expect ~0V)\r\n");
+	} else {
+		LL_GPIO_SetOutputPin(GPIOG, LL_GPIO_PIN_11);
+		uartTxStr("OK PG11 -> GPIO output HIGH (expect ~3.3V)\r\n");
+	}
+}
+
 /* netinfo — 以太网/MAC 状态与关键寄存器（定位 HAL_ETH_Init 失败用）*/
 static void cmdNetInfo(void)
 {
@@ -1106,6 +1137,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdTemp();
 	} else if (strcmp(cmd, "netinfo") == 0) {
 		cmdNetInfo();
+	} else if (strcmp(cmd, "ethpin") == 0) {
+		cmdEthPin(args);
 	} else if (strcmp(cmd, "nettest") == 0) {
 		/* 立刻发一个 UDP 给 Mac（触发 ARP 广播），便于与 Mac 侧 tcpdump 对齐 */
 		(void)bspEthLinkTestOnce();
