@@ -144,7 +144,7 @@ static void uartCmdInit(void)
 
 	/* Send the version banner over the command channel. */
 	uartTxStr("\r\n===== CiosZhong PSU =====\r\n");
-	uartTxStr("  App  v" CONFIG_CIOS_ZHONG_FW_VERSION "\r\n");
+	uartTxStr("  App  v" CONFIG_CIOS_ZHONG_FW_VERSION "  (build " __DATE__ " " __TIME__ ")\r\n");
 	uartTxStr("  Boot v" CONFIG_CIOS_ZHONG_BOOT_VERSION " (MCUboot)\r\n");
 	uartTxStr("PSU CMD: ready (help for commands)\r\n");
 }
@@ -1122,8 +1122,37 @@ static bool dfuHandle(const char *cmd, const char *args)
 	return true;
 }
 
+/* 命令解析容错：去掉首尾空白（含制表符），命令名统一转小写后比较，
+ * 避免终端多带空格/大写导致 "ERR unknown command"。*/
+static void uartCmdNormalize(char *cmdline)
+{
+	char *p = cmdline;
+
+	while (*p == ' ' || *p == '\t') {
+		p++;
+	}
+	if (p != cmdline) {
+		memmove(cmdline, p, strlen(p) + 1U);
+	}
+
+	for (char *q = cmdline; *q != '\0' && *q != ' ' && *q != '\t'; q++) {
+		if (*q >= 'A' && *q <= 'Z') {
+			*q = (char)(*q - 'A' + 'a');
+		}
+	}
+
+	size_t n = strlen(cmdline);
+
+	while (n > 0U && (cmdline[n - 1U] == ' ' || cmdline[n - 1U] == '\t' ||
+			  cmdline[n - 1U] == '\r')) {
+		cmdline[--n] = '\0';
+	}
+}
+
 static void uartCmdExecute(char *cmdline)
 {
+	uartCmdNormalize(cmdline);
+
 	char *save = NULL;
 	char *cmd = strtok_r(cmdline, " \t", &save);
 	char *args;
