@@ -121,7 +121,7 @@ static int canopenInit(void)
  * APPLICATION init 阶段，会同步等待网卡就绪 → 阻塞启动并触发外部看门狗。
  * 这里在 main() 里非阻塞地设地址、拉起网卡，之后板子就能回 ICMP echo（ping）。
  */
-static void ethBringUp(void)
+__maybe_unused static void ethBringUp(void)
 {
 	struct net_if *iface = net_if_get_default();
 	struct in_addr addr;
@@ -230,8 +230,12 @@ int main(void)
 	flushmbxStart();
 
 
-	/* ---- Ethernet：静态 IPv4（非阻塞，失败也不影响启动）---- */
+	/* ---- Ethernet：静态 IPv4 ----
+	 * 若启用了 CONFIG_NET_CONFIG_AUTO_INIT（当前配置），地址由 Zephyr 的
+	 * net_config 在 APPLICATION init 阶段统一设置，这里不再重复添加。*/
+#if !IS_ENABLED(CONFIG_NET_CONFIG_AUTO_INIT)
 	ethBringUp();
+#endif
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();
