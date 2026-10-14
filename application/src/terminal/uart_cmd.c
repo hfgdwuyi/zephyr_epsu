@@ -176,7 +176,9 @@ static void cmdHelp(void)
 		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n"
 		  "  ethloop                 - run PHY internal loopback self-test\r\n"
 		    "  ethmmc                  - send broadcast UDP, check MAC MMC tx counters\r\n"
-		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n");
+		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n"
+		  "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
+		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n");
 }
 
 static void cmdInfo(void)
@@ -1211,6 +1213,14 @@ static void uartCmdExecute(char *cmdline)
 		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
 		bspEthMmcTxTest();
 		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
+	} else if (strcmp(cmd, "phydump") == 0) {
+		bspEthPhyDumpAll();
+	} else if (strcmp(cmd, "eth10m") == 0) {
+		bspEthForce10M();
+		uartTxStr("OK force 10BASE-T (eth100m or reboot to restore)\r\n");
+	} else if (strcmp(cmd, "eth100m") == 0) {
+		bspEthForce100M();
+		uartTxStr("OK restore 10/100 autoneg\r\n");
 	} else if (strcmp(cmd, "ethloop") == 0) {
 		/* 立刻跑一次 PHY 内部环回自测：验证 MCU<->PHY 的 RMII 连线 */
 		bspEthPhyLoopbackTestStart();

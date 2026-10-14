@@ -35,6 +35,7 @@
 #define REG_PHYID2 0x03u
 #define REG_OMSO   0x16u /* Operation Mode Strap Override */
 #define REG_CTRL2  0x1Fu /* bit7 = REF_CLK_SEL */
+#define REG_ANAR   0x04u /* 自协商广播能力 */
 #define REG_ANLPAR 0x05u /* 对方（Link Partner）能力：全 0 表示没收到任何链路脉冲 */
 
 #define BMCR_RESET         BIT(15)
@@ -369,6 +370,54 @@ __maybe_unused static void txWaveStart(void)
 			      K_THREAD_STACK_SIZEOF(txWaveStack),
 			      txWaveThreadFn, NULL, NULL, NULL,
 			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+}
+
+/* ---- PHY 全寄存器 dump（0x00..0x1F）：与手册逐一对照，排除"某个使能位是关的"---- */
+void bspEthPhyDumpAll(void)
+{
+	printk("ETH-REGS: PHY 寄存器 0x00-0x1F\r\n");
+	for (uint8_t base = 0; base < 0x20; base += 4) {
+		uint16_t v[4];
+
+		for (int i = 0; i < 4; i++) {
+			if (phyRd((uint8_t)(base + i), &v[i]) != 0) {
+				v[i] = 0xFFFF;
+			}
+		}
+		printk("  0x%02X:%04X 0x%02X:%04X 0x%02X:%04X 0x%02X:%04X\r\n",
+		       base, v[0], base + 1, v[1], base + 2, v[2], base + 3, v[3]);
+	}
+}
+
+/* ---- 只广播 10BASE-T 并重启自协商：用于判断 PHY 是"整条发送通路坏"还是"仅100M坏" ----
+ * 若 10M 下能通，则既证明 100M 发送通路有问题，也提供了一个可用的临时速率。
+ * 恢复：重启（或 eth100m）。*/
+void bspEthForce10M(void)
+{
+	uint16_t bmcr = 0;
+	uint16_t anar = 0;
+
+	(void)phyRd(REG_BMCR, &bmcr);
+	(void)phyRd(REG_ANAR, &anar);
+
+	/* 只广播 10BASE-T（bit5）与 10BASE-T 全双工（bit6）*/
+	(void)phyWr(REG_ANAR, (uint16_t)(BIT(5) | BIT(6)));
+	(void)phyWr(REG_BMCR, (uint16_t)(bmcr | BMCR_ANENABLE | BMCR_ANRESTART));
+	printk("ETH-SPEED: ANAR 0x%04X -> 0x%04X（只广播 10BASE-T），已重启自协商\r\n",
+	       anar, (unsigned int)(BIT(5) | BIT(6)));
+}
+
+/* ---- 恢复 100/10 全能力自协商 ---- */
+void bspEthForce100M(void)
+{
+	uint16_t bmcr = 0;
+	uint16_t anar = 0;
+
+	(void)phyRd(REG_BMCR, &bmcr);
+	(void)phyRd(REG_ANAR, &anar);
+	(void)phyWr(REG_ANAR, 0x01E1u);   /* 标准值：10/100 半/全双工 */
+	(void)phyWr(REG_BMCR, (uint16_t)(bmcr | BMCR_ANENABLE | BMCR_ANRESTART));
+	printk("ETH-SPEED: ANAR 0x%04X -> 0x01E1，已重启自协商\r\n", anar);
 }
 
 /* ---- MAC 发送计数验证（最后一环：MAC 到底有没有真的把帧发出去）----

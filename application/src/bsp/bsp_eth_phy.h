@@ -38,6 +38,13 @@ void bspEthPhyLoopbackTestStart(void);
 /* 发一批广播 UDP 并对比 MAC 的 MMC 发送计数，判断 MAC 是否真的把帧发了出去 */
 void bspEthMmcTxTest(void);
 
+/* 打印 PHY 全部寄存器 0x00-0x1F（与手册逐条对照）*/
+void bspEthPhyDumpAll(void);
+
+/* 只广播 10BASE-T 并重启自协商 / 恢复 10-100 全能力（判断是否仅 100M 发送通路坏）*/
+void bspEthForce10M(void);
+void bspEthForce100M(void);
+
 /* 打印当前 PHY 关键寄存器（供 netinfo 等诊断使用）*/
 void bspEthPhyDump(const char *tag);
 
