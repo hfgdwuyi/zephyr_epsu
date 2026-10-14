@@ -95,8 +95,12 @@ void bspEthPhyDump(const char *tag)
 
 	printk("ETH-PHY[%s]: ID=0x%04X%04X BMCR=0x%04X BMSR=0x%04X link=%u\r\n",
 	       tag, id1, id2, bmcr, bmsr, (bmsr >> 2) & 1u);
-	printk("            OMSO=0x%04X (factory=%u rmii=%u) CTRL2=0x%04X (refclk_sel=%u)\r\n",
-	       omso, (omso >> 15) & 1u, (omso >> 1) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
+	unsigned int refclk_out = (ctrl2 >> 7) & 1u;
+
+	printk("            OMSO=0x%04X (factory=%u rmii=%u) CTRL2=0x%04X (refclk_sel=%u %s)\r\n",
+	       omso, (omso >> 15) & 1u, (omso >> 1) & 1u, ctrl2, refclk_out,
+	       refclk_out ? "<- 危险: PHY 正驱动 REF_CLK(100MHz)，勿与晶振并接!" :
+			    "(输入模式: 安全, REF_CLK 可并到 50MHz 网络)");
 }
 
 /* MAC 初始化之前，自己把 MDIO 通路搭起来（eth 驱动的 pinctrl/时钟此时还没跑）*/
