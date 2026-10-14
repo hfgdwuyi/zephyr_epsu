@@ -40,20 +40,31 @@
 | 指示灯 | `indicator/`（`indicatorSetMode/GetMode/SetBreathFast/Update`）+ `bsp_led` | **部分**：无"故障码闪烁"语义 |
 | 版本 | `application/Kconfig.project`：`CIOS_ZHONG_FW_VERSION`（单一来源=0.4.0）、`CIOS_ZHONG_BOOT_VERSION`；横幅已含**构建时间** | **完善** |
 
-### 1.2 PDM（裸机，`at_pdm`）
+### 1.2 PDM（裸机 at_pdm，STM32F429 + CanFestival + LwIP）
 
-| 维度 | 现状（首轮普查） | 评价 |
+> 由子代理对 `at_pdm` 全量普查（只读 + grep 验证）：结论均带 `文件:行`。
+
+| 维度 | 现状（文件:行） | 评价 |
 |---|---|---|
-| 工程形态 | Keil/CubeMX + HAL + LwIP + CanFestival；`Src/` `Inc/` `Drivers/` `core/` `module/` | — |
-| 错误处理风格 | **CubeMX 式 `Error_Handler()`** 遍布驱动初始化（`driver_adc.c:44`、`driver_uart.c:45`、`driver_wdog.c:21`、`driver_can.c:76/92/97`、`app_adc.c:41/44` …）→ 典型实现是**关中断死循环** | **差**：现场无输出、无复位、无记录 |
-| 错误码 | 仅零星定义：`app_can.h:45 NO_ERROR 0xF0`；`app_gpio.h:54 STATUS_ME_BOX_ERROR`（读 IO）| **缺失** |
-| 日志 | 首轮未发现统一封装（待子代理普查确认；预期为直接 `printf`）| **待定** |
-| 看门狗 | `Src/driver_wdog.c`（IWDG/WWDG）| **部分**：有驱动，喂狗点与超时待核 |
-| 诊断/自检模块 | 未发现独立模块（`Src/` 无 self/diag/test/fault/monitor 命名文件）| **缺失** |
-| 以太网/PHY | `Src/pds_peripheral_ksz8081.c`（**只配引脚**）、`Src/pds_soc_ethernet.c`（MAC 初始化 + `ETH_Init(PHY_ADDR=0)`，PHY 标准寄存器由 ST `core/stm32f4x7_eth.c` 的 `ETH_Init` 配置）| **可用**：是"能通"的黄金参考（同 PHY 时钟拓扑）|
-| CANopen | CanFestival；`p301` 风格对象命名（与 PSU 同源）| **可对齐** |
+| 日志输出 | **GCC 构建下 `printf` 实际无输出** ✗：`Src/syscalls.c:12` 的 `_write()` 直接丢弃数据并返回 "已写 count"；只有 Keil 风格 `fputc`（`Src/app_uart.c:42`）生效；应用层仅 `Src/main.c:55` 一行 printf | **缺失（实证损坏）** |
+| 日志通道 | USART1 @ **9600**（`Src/driver_uart.c:36`，PA9/PA10）；无 level / 无环形缓冲 / 无异步 / 无时间戳；协议栈日志宏 `CanFestival/driver/stm32/applicfg.h:63-83` 因 `DEBUG_*_CONSOLE_ON` 未定义而**全部展开为空**，且宏体本身写错（`printf(num,' ')`，一开就编译不过）| 缺失 |
+| 错误码 | 仅 `Inc/app_can.h:45 NO_ERROR 0xF0`、`:46 COM_INVAL`；`core/data_type.h:22` 的 `BOOL_t` 是事实返回码但**语义不统一**（`lwip_comm.c:43-57` 分配失败反倒返回 TRUE）；**无统一 `ERR_xxx`/无分段** | 缺失 |
+| **故障字（最有价值的部分）** | `Inc/app_can.h:195-217`(PFC 16bit)、`:254-278`(DCAC1 32bit)、`:302-325`(UPS 32bit)：按设备分段的**位域故障字 + 告警字**（如 `u8PFCBusVolPosOVP`/`u8OpRMSOCP`/`u8EEPErr`/`u8FanErr`/`u8CanErr`），并配 `:345-346`/`:362`/`:386` 的 `FaultId/WarnId` 数字上报 | **部分（可复用）** |
+| 错误上报 | `Error_Handler()`（`Src/main.c:14-17`）＝**静默 while(1)**，**17 个调用点**（driver_uart/adc/wdog/i2c/spi/timer/can、app_adc、app_i2c…）；`HAL_CAN_ErrorCallback`(`Src/stm32f4xx_it.c:101`) 与 `HAL_UART_ErrorCallback`(`:192`) **均为空**；`canSend()` 丢弃发送结果、**恒返回成功**（`CanFestival/driver/stm32/stm32_canfestival.c:42-57`）| **缺失** |
+| 致命错误 | `NMI/HardFault/MemManage/BusFault/UsageFault` 全是 `while(1)` 或空函数（`Src/stm32f4xx_it.c:59-66`）；`USE_FULL_ASSERT` 被注释（`Inc/stm32f4xx_hal_conf.h:192`）→ `assert_failed` 成死代码；**无 CFSR/HFSR/MMFAR/BFAR 解析、无 PC/LR/xPSR 捕获、无堆栈回溯** | 缺失 |
+| **中断向量缺陷（严重）** | `Src/driver_can.c:46-54` 使能了 `CAN1_SCE/CAN2_RX0/CAN2_SCE`，但只实现了 `CAN1_RX0_IRQHandler`（`Src/stm32f4xx_it.c:82`）；其余在 `Src/startup_stm32f429xx.s:339/465/471` 仍是弱别名 `Default_Handler → b Infinite_Loop` ⇒ **CAN 总线错误/Bus-Off 一发生就死机，且现场无任何记录** | **严重缺陷** |
+| 看门狗 | `Src/driver_wdog.c:13-23` IWDG（Prescaler=256, Reload=5000 ⇒ **≈40 s 超时**，对 1 ms 控制周期过长）；喂狗仅 `Src/main.c:59` 主循环一处；lwIP 重试循环（`main.c:40-43`）**不喂狗且无重试上限** ⇒ "复位—重试"死循环；WWDG 模块已打开但**零使用** | 部分 |
+| 复位原因/快照 | **零命中**：不读 `RCC->CSR`、无备份寄存器/VBAT、无 `.noinit`（`ld/STM32F429NIHx_FLASH.ld:118` 的 `.ccm(NOLOAD)` 是内存池，不是快照区）⇒ 致命错误唯一外部表现是"周期性重启"，无据可查 | 缺失 |
+| 诊断/自检 | **无上电自检汇总、无串口命令解析**（`Src/app_uart.c:21-40` 仅 8 字节回显）；无工厂测试入口（`Src/app_gpio.c:151` 的 `#ifdef _DEBUG` 强制吸合继电器，该宏未定义）；`Src/app_fmc.c:38-44` 的 SDRAM 自检**结果被丢弃**且从未被调度；`Src/app_i2c.c:53-56` 是唯一"自检→指示"闭环（成功=6/失败=0）；**LED 只有 0-9 循环计数，无错误码→闪烁语义** | 缺失 |
+| 通信诊断 | CAN：**无 LEC/REC/TEC/Bus-Off 计数**（0 命中）、Filter Bank0 掩码全通（`driver_can.c:79-88`）、**CAN2_RX0 ISR 缺失却仍向 CAN2 发送**。以太网：`LWIP_STATS=0`（`lwipopts.h:88`）、`LWIP_DEBUG` 注释、`ethernetif.c:26` **链路恒为 UP**、PHY 速率**写死为 6**（`pds_peripheral_ksz8081.c:94-102`）、`lwip_localtime` 永不自增 ⇒ `sys_now()≡0`、`lwip_periodic_handle()` **从不调用**（TCP/ARP 定时全死）、`snmp_init()` 无自定义 MIB | 缺失 |
+| 可观测性"写了但没接线" | `Src/scheduler.c:11-35` 只调度 `timerForCan/App_GPIO/App_UART` ⇒ **`App_ADC/App_SPI/App_I2C/App_FMC/App_CAN` 全部未被调用**；`module/GM_Malloc.h:29`(内存使用率)、`module/GM_Queue.h:45-47`(队列水位) 钩子零调用；`u8CanErrorFlag`/`TxCommand`/`UPSData` 定义即死（`Src/app_can.c:13/16/19`）| 缺失 |
+| 参数/身份持久化 | **无 Flash/EEPROM 参数区**（`HAL_FLASH_MODULE_ENABLED` 打开但零使用）、CANopen `_storeODSubIndex` 不落盘、**0x1018 Identity 是写死假值**（`MySlave.c:322-335`）、无固件版本宏/构建时间戳/UID（唯一 UID 读取在 `lwip_comm.c:69`，仅用于拼 MAC）| 缺失 |
+| **在线可观测（真正的亮点）** | **Producer Heartbeat 已注册且真实工作**：0x1017 = 1000 ms（`MySlave.c:315-320`，已注册 `:1065`）+ `lifegrd.c:298-325` / `:172-195`，每秒发 `0x700+NodeID`、数据字节 = `nodeState` | **完善** |
 
-> PDM 深度普查（日志封装/错误码/EMCY/复位原因/自检）由子代理并行进行，结果将并入 §1.2 与 §4。
+**两个会主动恶化可靠性的实证缺陷**
+
+1. `Src/main.c:61` 在**主循环里**重复调用 `lwip_comm_init()` ⇒ `PDS_soc_malloc_eth_memory()` 反复分配以太网描述符/缓冲**而不释放** ⇒ 内存池必然耗尽、以太网越跑越坏，且**无任何计数/日志**。
+2. `Src/pds_soc_ethernet.c:85-113` 的错误返回分支**未给 `frame.descriptor` 赋值**，而 `lwip/lwip-1.4.1/src/netif/ethernetif.c:83` 无条件执行 `frame.descriptor->Status = ...` ⇒ **解引用 NULL → HardFault（而 HardFault 又是静默 while(1)）**。
 
 ### 1.3 差距矩阵（PSU）
 
@@ -192,6 +203,38 @@
 | 看门狗 | PSU 的 WWDG 窗口 + 单点喂狗（scheduler）做法移植到 PDM | 避免多处喂狗掩盖卡死 |
 | 版本/构建标识 | 横幅打印 `App vX.Y.Z (build <date> <time>)`（PSU 已做）| 现场确认版本零歧义 |
 | CANopen 对象 | 0x1001/0x1010/0x1011/0x1014/0x1017 命名与语义对齐 | CanFestival 同源，改造成本低 |
+
+### 4.1 PDM 里可直接照抄的"现成半成品"（成本极低）
+
+| 件 | 位置 | 复用方式 |
+|---|---|---|
+| **CANopen EMCY 全套接线** | `CanFestival/inc/data.h:328-340`（`error_register→&obj1001`、`error_cobid→&obj1014`、`error_number/first_element→obj1003`）、`emcy.c:106-236`、`states.c:146`（进入 Pre-op 自动 `emergencyInit`）、`config.h:68-70`（`EMCY_MAX_ERRORS=8`）| PSU 补 EMCY 时**照抄这套 CO_Data 接线 + 把 0x1003/0x1014 注册进对象字典**，再在故障点调 `EMCY_setError()/EMCY_errorRecovered()`，**不需要改协议栈** |
+| **Producer Heartbeat** | `MySlave.c:315-320` + `lifegrd.c:298-325/172-195` | 保持并在文档中固化心跳周期与主站超时门限 |
+| **"位域故障字 + 数字 FaultId"双通道故障建模** | `Inc/app_can.h:195-217/254-278/302-325` + `:345-346/362/386` | 比单一错误码更适合做故障树、分级告警、**首出记忆**（PSU 建议两者并存）|
+| **干接点去抖计数器 → 稳定状态字** | `Src/app_gpio.c:68-147` + `Inc/app_gpio.h:57-75`（10/50 次阈值 → `ControlBoardStatus`）| 极廉价的"输入侧可观测性"，PSU 多路干接点可直接照搬 |
+| **"自检 → 人机可见指示"闭环** | `Src/app_i2c.c:53-56` → `u8StatusLed` → `Src/app_gpio.c:188-204`（数码管）| 扩展为**诊断码显示表**（错误码→闪烁/数码管模式），正是 PDM 最缺的一环 |
+| **1 ms 中断派生多级软件时基** | `Src/stm32f4xx_it.c:106-139` + `Inc/msp_timer.h:27-60`（1ms/10ms/100ms/1s）| 天然的"任务按期运行"喂狗点挂载结构（每个 flag 消费处设一个喂狗位）|
+
+### 4.2 PDM 待修复清单（按严重度）
+
+| 级别 | 项 | 影响 |
+|---|---|---|
+| **P0** | 补齐 `CAN1_SCE/CAN2_RX0/CAN2_SCE` 的 IRQHandler（否则总线错误即死机）| 现场"随机死机"的根因之一 |
+| **P0** | 修复 `Src/syscalls.c:12` `_write()`（或统一改用 `fputc` 重定向）| 现在**所有 printf 全部丢失**，等于没有日志 |
+| **P0** | `Error_Handler()` 改为"记录错误码 + 存快照 + 复位"（禁止死循环）| 17 个调用点目前都是"静默卡死" |
+| **P0** | `main.c:61` 主循环移除 `lwip_comm_init()` | 内存池泄漏、越跑越坏 |
+| **P0** | `pds_soc_ethernet.c` 错误路径补 `frame.descriptor` | NULL 解引用 → HardFault |
+| **P1** | 复位原因（`RCC->CSR`）+ 备份寄存器/`.noinit` 故障快照 | 让"重启"变成可复盘 |
+| **P1** | Fault/NMI/各 Fault Handler 打印 CFSR/HFSR/PC/LR | 现场可定位 |
+| **P1** | `canSend()` 返回真实结果 + CAN 错误计数（LEC/REC/TEC/Bus-Off）| 通信故障可观测 |
+| **P1** | 注册 0x1003/0x1014 + 应用调用 `EMCY_setError` | 故障上总线 |
+| **P1** | 参数/身份持久化（Flash 参数区 + CRC + 版本宏 + UID）| 现场确认"哪一版/SN/参数" |
+| **P2** | 调度器接入 `App_ADC/App_SPI/App_I2C/App_FMC/App_CAN` | 已写好的采集/自检代码目前**全部静默失效** |
+| **P2** | `LWIP_STATS/LWIP_DEBUG` 打开、`ethernetif` 链路状态改为真实读 PHY | 网络诊断 |
+| **P2** | `lwip_localtime` 自增 + 调用 `lwip_periodic_handle()` | TCP/ARP 定时目前完全不运行 |
+| **P2** | 数码管/LED 诊断码显示表 | 无串口也能读故障 |
+
+---
 
 ---
 
