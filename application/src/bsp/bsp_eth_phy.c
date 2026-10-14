@@ -42,17 +42,20 @@
 
 #define CTRL2_REF_CLK_SEL  BIT(7)
 
-/* REF_CLK 模式：1 = 置位 CTRL2.bit7（REF_CLK 输出使能），0 = 清位（关闭输出）。
+/* REF_CLK 模式：1 = 置位 CTRL2.bit7（PHY 输出 REF_CLK），0 = 清位（REF_CLK 作输入）。
  *
- * 实测结论（2026-10-14，板载 XI = 50MHz 振荡器）：
- *   bit7 = 1 → REF_CLK 输出 **100MHz**（= XI 倍频；数据手册按"25MHz 晶振输入"
- *              设计，输出 50MHz）→ H7 RMII 要求 50MHz，因此收发不成帧；
- *   bit7 = 0 → REF_CLK **无输出** → MAC 拿不到参考时钟，HAL_ETH_Init 直接失败。
- * 即：本板"50MHz 进 XI + REF_CLK→PA1"的组合拿不到 50MHz，**需改硬件**：
- *   方案 A（推荐）：XI 上换成 25MHz 晶振 → 本宏保持 1，PHY 输出 50MHz ✓
- *   方案 B：50MHz 振荡器同时接 XI 和 PA1、REF_CLK 悬空 → 本宏改 0 ✓
- * 当前硬件（50MHz XI + REF_CLK→PA1）下只能选 1（至少 MAC 能初始化）。*/
-#define PHY_REFCLK_SEL 1
+ * 本板硬件 = 方案 B：一颗 50MHz 有源振荡器同时驱动 PHY 的 XI 和 H7 的 PA1
+ * （RMII 参考时钟），所以 PHY 的 REF_CLK 必须不输出 —— 本宏 = 0。
+ *
+ * 为什么必须为 0（实测，2026-10-14）：
+ *   板载 XI 为 50MHz 时置 1，PHY 会在 REF_CLK 上输出 100MHz（= XI 倍频；数据手册
+ *   的默认设计是 25MHz 晶振输入 → REF_CLK 输出 50MHz），而 H7 的 RMII 要求 50MHz；
+ *   更关键的是方案 B 下 PA1 网络已由振荡器驱动，置 1 会变成两个输出对打（波形畸变、
+ *   器件发热、PHY 链路检测异常）。置 0 后 REF_CLK 为输入，PA1 只由振荡器驱动，
+ *   即数据手册的 50MHz 时钟模式。
+ *
+ * 若将来改回方案 A（XI 换 25MHz 晶振、由 PHY 输出 REF_CLK 给 PA1），把本宏改 1。*/
+#define PHY_REFCLK_SEL 0
 
 /* 只用到 Instance（MDIO 寄存器在 MAC 寄存器块里），不需要完整 HAL 初始化 */
 static ETH_HandleTypeDef hethMdio;
