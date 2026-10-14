@@ -254,14 +254,12 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
 static struct k_work_delayable linkTestWork;
 static uint8_t linkTestCount;
 
-static void linkTestHandler(struct k_work *work)
+int bspEthLinkTestOnce(void)
 {
 	struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons(9) };
 	int fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	int ret = -1;
 	int err = 0;
-
-	ARG_UNUSED(work);
 
 	if (fd >= 0) {
 		(void)zsock_fcntl(fd, ZVFS_F_SETFL, ZVFS_O_NONBLOCK);
@@ -273,10 +271,19 @@ static void linkTestHandler(struct k_work *work)
 			err = (ret < 0) ? errno : 0;
 		}
 		zsock_close(fd);
+	} else {
+		err = errno;
 	}
 
-	printk("ETH-LINKTEST[%u]: udp->%s ret=%d errno=%d\r\n",
-	       linkTestCount, ETH_LINKTEST_PEER, ret, err);
+	printk("ETH-LINKTEST: udp->%s ret=%d errno=%d\r\n", ETH_LINKTEST_PEER, ret, err);
+	return ret;
+}
+
+static void linkTestHandler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	(void)bspEthLinkTestOnce();
 
 	if (++linkTestCount < ETH_LINKTEST_MAX) {
 		k_work_reschedule(&linkTestWork, K_SECONDS(2));

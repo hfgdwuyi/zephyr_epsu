@@ -23,6 +23,10 @@ int bspEthPhyFixup(void);
  * 因此在所有设备初始化完成后再补一次。*/
 int bspEthPhyRefix(void);
 
+/* 立即发一个 UDP 包给 ETH_LINKTEST_PEER（触发 ARP 广播），返回 sendto 结果。
+ * 供串口 nettest 命令按需调用，便于与 Mac 侧 tcpdump 精确对齐。*/
+int bspEthLinkTestOnce(void);
+
 /* 打印当前 PHY 关键寄存器（供 netinfo 等诊断使用）*/
 void bspEthPhyDump(const char *tag);
 

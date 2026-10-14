@@ -37,6 +37,7 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/phy.h>
+#include "bsp_eth_phy.h"
 #include <stm32h7xx.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/sys/printk.h>
@@ -165,7 +166,8 @@ static void cmdHelp(void)
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
 		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
-		  "  netinfo                 - Ethernet/MAC status + registers\r\n");
+		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
+		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n");
 }
 
 static void cmdInfo(void)
@@ -1104,6 +1106,9 @@ static void uartCmdExecute(char *cmdline)
 		cmdTemp();
 	} else if (strcmp(cmd, "netinfo") == 0) {
 		cmdNetInfo();
+	} else if (strcmp(cmd, "nettest") == 0) {
+		/* 立刻发一个 UDP 给 Mac（触发 ARP 广播），便于与 Mac 侧 tcpdump 对齐 */
+		(void)bspEthLinkTestOnce();
 	} else if (strcmp(cmd, "can") == 0) {
 		cmdCan(args);
 	} else if (strcmp(cmd, "ain") == 0) {
