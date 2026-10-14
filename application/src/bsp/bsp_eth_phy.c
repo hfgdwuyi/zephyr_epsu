@@ -262,6 +262,11 @@ static void linkMonHandler(struct k_work *work)
 			struct net_in_addr *ifaddr;
 
 			if (iface != NULL) {
+				/* main 里 net_if_up() 在链路起来前会失败（早期启动时 carrier 还没拉），
+				 * 这里在 carrier 就绪后补一次，确保接口确实 up。*/
+				if (net_if_is_carrier_ok(iface) && !net_if_is_up(iface)) {
+					(void)net_if_up(iface);
+				}
 				ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
 				if (ifaddr != NULL) {
 					snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
@@ -269,10 +274,18 @@ static void linkMonHandler(struct k_work *work)
 						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
 				}
 			}
-			printk("           NET: iface=%s carrier=%s ipv4=%s\r\n",
-			       (iface == NULL) ? "none" : (net_if_is_up(iface) ? "up" : "down"),
-			       (iface == NULL) ? "-" : (net_if_is_carrier_ok(iface) ? "ok" : "off"),
-			       ip);
+			if (iface != NULL) {
+				struct net_linkaddr *ll = net_if_get_link_addr(iface);
+
+				printk("           NET: iface=%s carrier=%s ipv4=%s mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+				       net_if_is_up(iface) ? "up" : "down",
+				       net_if_is_carrier_ok(iface) ? "ok" : "off", ip,
+				       (ll && ll->len >= 6) ? ll->addr[0] : 0, (ll && ll->len >= 6) ? ll->addr[1] : 0,
+				       (ll && ll->len >= 6) ? ll->addr[2] : 0, (ll && ll->len >= 6) ? ll->addr[3] : 0,
+				       (ll && ll->len >= 6) ? ll->addr[4] : 0, (ll && ll->len >= 6) ? ll->addr[5] : 0);
+			} else {
+				printk("           NET: iface=none\r\n");
+			}
 			printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u"
 			       " | ANLPAR=0x%04X %s\r\n",
 			       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,
