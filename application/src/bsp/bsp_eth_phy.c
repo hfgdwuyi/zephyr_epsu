@@ -409,6 +409,19 @@ static void linkMonHandler(struct k_work *work)
 				 * MACPFR（地址过滤）——用来区分"能收不能发"是门控/TE 没置位还是引脚侧。*/
 				ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
 
+				/* 确认 MAC 的 TX 引脚真的被切成 AF11（否则 MAC 发了也出不了引脚）。
+				 * MODER11/12/13 应为 2(AF)，AFRH 对应半字节应为 0xB(AF11)。*/
+				printk("           ETHPIN: MODER=0x%08X (11=%u 12=%u 13=%u 期望2)"
+				       " AFRH=0x%08X (11=0x%X 12=0x%X 13=0x%X 期望0xB)\r\n",
+				       (unsigned int)GPIOG->MODER,
+				       (unsigned int)((GPIOG->MODER >> 22) & 3u),
+				       (unsigned int)((GPIOG->MODER >> 24) & 3u),
+				       (unsigned int)((GPIOG->MODER >> 26) & 3u),
+				       (unsigned int)GPIOG->AFR[1],
+				       (unsigned int)((GPIOG->AFR[1] >> 12) & 0xFu),
+				       (unsigned int)((GPIOG->AFR[1] >> 16) & 0xFu),
+				       (unsigned int)((GPIOG->AFR[1] >> 20) & 0xFu));
+
 				printk("           ETHREG: AHB1ENR=0x%08X (MAC=%u TX=%u RX=%u)"
 				       " MACCR=0x%08X (RE=%u TE=%u) DMAMR=0x%08X (SWR=%u) MACPFR=0x%08X\r\n",
 				       (unsigned int)RCC->AHB1ENR,
