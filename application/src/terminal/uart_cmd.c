@@ -404,12 +404,35 @@ static void cmdGetDin(void)
  *   ethpin 0  → 推挽输出低（应量到 ≈0V）
  *   ethpin af → 恢复 AF11（交还以太网；否则重启也能恢复）
  * 注意：切入 GPIO 后以太网会失效，直到 af/重启。*/
+static void ethPinReport(void)
+{
+	uint32_t moder = GPIOG->MODER;
+	uint32_t odr = GPIOG->ODR;
+	uint32_t idr = GPIOG->IDR;
+	uint32_t afr1 = GPIOG->AFR[1];
+	unsigned int mode11 = (unsigned int)((moder >> 22) & 0x3u);
+	unsigned int odr11 = (unsigned int)((odr >> 11) & 1u);
+	unsigned int idr11 = (unsigned int)((idr >> 11) & 1u);
+	char buf[240];
+
+	snprintk(buf, sizeof(buf),
+		 "GPIOG: MODER11=%u(1=out,2=AF) ODR11=%u IDR11=%u AFRH11=%u%s\r\n"
+		 "       MODER=0x%08X ODR=0x%08X IDR=0x%08X AFR[1]=0x%08X\r\n",
+		 mode11, odr11, idr11, (unsigned int)((afr1 >> 12) & 0xFu),
+		 (mode11 == 1u && idr11 != odr11) ?
+			"  <- IDR!=ODR：引脚被外部拉偏/短路（硬件问题）" : "",
+		 (unsigned int)moder, (unsigned int)odr, (unsigned int)idr,
+		 (unsigned int)afr1);
+	uartTxStr(buf);
+}
+
 static void cmdEthPin(const char *args)
 {
 	if (args != NULL && strstr(args, "af") != NULL) {
 		LL_GPIO_SetPinMode(GPIOG, LL_GPIO_PIN_11, LL_GPIO_MODE_ALTERNATE);
 		LL_GPIO_SetAFPin_8_15(GPIOG, LL_GPIO_PIN_11, LL_GPIO_AF_11);
 		uartTxStr("OK PG11 -> AF11 (Ethernet TX_EN)\r\n");
+		ethPinReport();
 		return;
 	}
 
@@ -425,6 +448,7 @@ static void cmdEthPin(const char *args)
 		LL_GPIO_SetOutputPin(GPIOG, LL_GPIO_PIN_11);
 		uartTxStr("OK PG11 -> GPIO output HIGH (expect ~3.3V)\r\n");
 	}
+	ethPinReport();
 }
 
 /* netinfo — 以太网/MAC 状态与关键寄存器（定位 HAL_ETH_Init 失败用）*/
