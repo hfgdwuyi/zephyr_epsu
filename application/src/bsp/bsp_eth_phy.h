@@ -27,6 +27,11 @@ int bspEthPhyRefix(void);
  * 供串口 nettest 命令按需调用，便于与 Mac 侧 tcpdump 精确对齐。*/
 int bspEthLinkTestOnce(void);
 
+/* 让某根 ETH TX 引脚输出 0.5Hz 慢方波，便于在 PHY 一侧用万用表验证通断
+ * （MCU 为 BGA 无法探测时使用）。pin: 0=PG11(TXEN) 1=PG13(TXD0) 2=PG12(TXD1)。
+ * 传入非法值即停止并恢复 AF11。*/
+void bspEthTxToggle(uint8_t pin);
+
 /* 立即启动一次 PHY 内部环回自测（结果打印 ETH-LOOP-RESULT: OK/FAIL）*/
 void bspEthPhyLoopbackTestStart(void);
 

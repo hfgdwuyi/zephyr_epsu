@@ -170,7 +170,8 @@ static void cmdHelp(void)
 		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
 		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n"
 		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n"
-		  "  ethloop                 - run PHY internal loopback self-test\r\n");
+		  "  ethloop                 - run PHY internal loopback self-test\r\n"
+		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n");
 }
 
 static void cmdInfo(void)
@@ -1164,6 +1165,14 @@ static void uartCmdExecute(char *cmdline)
 		cmdNetInfo();
 	} else if (strcmp(cmd, "ethpin") == 0) {
 		cmdEthPin(args);
+	} else if (strcmp(cmd, "ethtoggle") == 0) {
+		/* ethtoggle 0|1|2|off —— 让 MCU 的 ETH TX 引脚输出慢方波，
+		 * 便于在 PHY 一侧（MCU 为 BGA 探不到）用万用表验证通断 */
+		if (args == NULL || strstr(args, "off") != NULL) {
+			bspEthTxToggle(0xFF);
+		} else {
+			bspEthTxToggle((uint8_t)(args[0] - '0'));
+		}
 	} else if (strcmp(cmd, "ethloop") == 0) {
 		/* 立刻跑一次 PHY 内部环回自测：验证 MCU<->PHY 的 RMII 连线 */
 		bspEthPhyLoopbackTestStart();

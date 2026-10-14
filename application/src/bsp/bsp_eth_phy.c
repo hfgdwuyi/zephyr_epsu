@@ -307,6 +307,64 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   ② 看到 Mac 回的 ARP reply                   → 对端正常 ✓
  *   ③ 随后看到板子发的 UDP 帧（源 02:80:e1:1c:0e:d5）→ 板子 RX 收到 ARP 应答 ✓
  * 三步齐全 = 二层双向完全正常，问题只会出在 ARP 应答/ICMP 这类上层逻辑。*/
+/* ---- TX 引脚慢方波输出（MCU 为 BGA、探不到 MCU 引脚时用）----
+ * 把某根 ETH TX 引脚配成推挽输出并以 0.5Hz 翻转，PHY 一侧用万用表即可看到 0/3.3V
+ * 交替：跟着变 → 该网络通；纹丝不动（悬空）→ 断线/虚焊。*/
+static const uint8_t txTogglePinNo[3] = { 11, 13, 12 };   /* TX_EN, TXD0, TXD1 */
+static const char *const txToggleName[3] = { "TX_EN/PG11", "TXD0/PG13", "TXD1/PG12" };
+static struct k_work_delayable txToggleWork;
+static int8_t txToggleIdx = -1;
+static bool txToggleLevel;
+
+static void txToggleHandler(struct k_work *work)
+{
+	uint32_t mask;
+
+	ARG_UNUSED(work);
+
+	if (txToggleIdx < 0) {
+		return;
+	}
+	mask = BIT(txTogglePinNo[txToggleIdx]);
+	txToggleLevel = !txToggleLevel;
+	if (txToggleLevel) {
+		LL_GPIO_SetOutputPin(GPIOG, mask);
+	} else {
+		LL_GPIO_ResetOutputPin(GPIOG, mask);
+	}
+	k_work_reschedule(&txToggleWork, K_MSEC(500));
+}
+
+void bspEthTxToggle(uint8_t pin)
+{
+	if (txToggleIdx >= 0) {
+		uint32_t old = BIT(txTogglePinNo[txToggleIdx]);
+
+		LL_GPIO_SetPinMode(GPIOG, old, LL_GPIO_MODE_ALTERNATE);
+		LL_GPIO_SetAFPin_8_15(GPIOG, old, LL_GPIO_AF_11);
+		txToggleIdx = -1;
+		(void)k_work_cancel_delayable(&txToggleWork);
+	}
+
+	if (pin > 2) {
+		printk("ETHTOGGLE: 已停止，引脚恢复 AF11\r\n");
+		return;
+	}
+
+	__HAL_RCC_GPIOG_CLK_ENABLE();
+	txToggleIdx = (int8_t)pin;
+	txToggleLevel = false;
+	LL_GPIO_SetPinMode(GPIOG, BIT(txTogglePinNo[pin]), LL_GPIO_MODE_OUTPUT);
+	LL_GPIO_SetPinOutputType(GPIOG, BIT(txTogglePinNo[pin]), LL_GPIO_OUTPUT_PUSHPULL);
+	LL_GPIO_SetPinSpeed(GPIOG, BIT(txTogglePinNo[pin]), LL_GPIO_SPEED_FREQ_LOW);
+	LL_GPIO_SetPinPull(GPIOG, BIT(txTogglePinNo[pin]), LL_GPIO_PULL_NO);
+
+	k_work_init_delayable(&txToggleWork, txToggleHandler);
+	k_work_reschedule(&txToggleWork, K_MSEC(500));
+	printk("ETHTOGGLE: %s 输出 0.5Hz 方波（万用表量 PHY 侧对应脚：应 0/3.3V 交替）\r\n",
+	       txToggleName[pin]);
+}
+
 /* ---- PHY 内部环回自测（不需要任何外部仪器）----
  * BMCR.bit14(LOOPBACK)=1 时，PHY 把从 MAC 收到的 TXD/TX_EN 数据直接回送到
  * RXD/CRS，**不经过 MDI/网线**。于是板子发一个广播 UDP：
