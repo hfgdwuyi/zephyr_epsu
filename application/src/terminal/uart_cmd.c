@@ -77,6 +77,8 @@
  * the ISR, tail read by the thread; a full buffer drops new bytes. */
 
 static uint8_t  rx_buf[RX_BUF_SIZE];
+static volatile uint32_t rx_bytes;   /* 收到的字节总数（诊断串口输入）*/
+static volatile uint32_t rx_lines;   /* 已执行的行数 */
 static volatile uint16_t rx_head;
 static volatile uint16_t rx_tail;
 
@@ -112,6 +114,7 @@ static void uartRxIsr(const struct device *dev, void *user_data)
 	uint8_t c;
 	while (uart_fifo_read(dev, &c, 1) == 1) {
 		uint16_t next = (uint16_t)((rx_head + 1U) % RX_BUF_SIZE);
+		rx_bytes++;
 		if (next != rx_tail) {
 			rx_buf[rx_head] = c;
 			rx_head = next;
@@ -1209,6 +1212,16 @@ static int uartRxGetByte(void)
 	return (int)c;
 }
 
+void uartCmdGetStats(uint32_t *bytes, uint32_t *lines)
+{
+	if (bytes != NULL) {
+		*bytes = rx_bytes;
+	}
+	if (lines != NULL) {
+		*lines = rx_lines;
+	}
+}
+
 void uartCmdPoll(void)
 {
 	uartCmdInit();
@@ -1222,11 +1235,11 @@ void uartCmdPoll(void)
 		if (c < 0) {
 			break;
 		}
-		if (c == '\r') {
-			continue;
-		}
-		if (c == '\n') {
+		if (c == '\r' || c == '\n') {
+			/* CR / LF / CRLF 都算一行结束：
+			 * 有些终端回车只发 CR，只认 LF 会导致命令永不执行。*/
 			if (line_len > 0) {
+				rx_lines++;
 				line[line_len] = '\0';
 				uartCmdExecute(line);
 			}

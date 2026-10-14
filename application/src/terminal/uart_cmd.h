@@ -11,6 +11,9 @@
 /* Process one period: parse and run a line (idempotent, inits UART once). */
 void uartCmdPoll(void);
 
+/* 串口输入诊断：收到的字节总数 / 已执行的行数（用于判断 RX 是否真的在进数据）*/
+void uartCmdGetStats(uint32_t *bytes, uint32_t *lines);
+
 /* DFU upload in progress (other printk threads stay quiet to avoid contention). */
 bool uartCmdDfuActive(void);
 
