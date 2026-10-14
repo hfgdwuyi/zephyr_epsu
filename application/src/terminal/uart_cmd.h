@@ -14,6 +14,9 @@ void uartCmdPoll(void);
 /* 串口输入诊断：收到的字节总数 / 已执行的行数（用于判断 RX 是否真的在进数据）*/
 void uartCmdGetStats(uint32_t *bytes, uint32_t *lines);
 
+/* UART 错误(ORE 等)累计次数 */
+uint32_t uartCmdGetErrors(void);
+
 /* DFU upload in progress (other printk threads stay quiet to avoid contention). */
 bool uartCmdDfuActive(void);
 

@@ -79,6 +79,7 @@
 static uint8_t  rx_buf[RX_BUF_SIZE];
 static volatile uint32_t rx_bytes;   /* 收到的字节总数（诊断串口输入）*/
 static volatile uint32_t rx_lines;   /* 已执行的行数 */
+static volatile uint32_t rx_errs;    /* UART 错误(ORE 等)次数 */
 static volatile uint16_t rx_head;
 static volatile uint16_t rx_tail;
 
@@ -1222,12 +1223,35 @@ void uartCmdGetStats(uint32_t *bytes, uint32_t *lines)
 	}
 }
 
+uint32_t uartCmdGetErrors(void)
+{
+	return rx_errs;
+}
+
+/* 防御性恢复：以太网中断等会延迟 USART 中断，115200 下每字节仅 ~87us，
+ * 一旦过载(ORE)部分驱动会关掉 RX 中断 → 控制台从此"哑掉"。这里每 10ms
+ * 读一次错误标志（读操作即清 ORE）并幂等重挂 RX 中断。*/
+static void uartCmdRecover(void)
+{
+	int err = uart_err_check(UART_CMD_DEV);
+
+	if (err != 0) {
+		rx_errs++;
+	}
+	uart_irq_rx_enable(UART_CMD_DEV);
+}
+
 void uartCmdPoll(void)
 {
+	static uint32_t lastBytes, lastLines, lastErrs;
+	static int64_t lastPrint;
+
 	uartCmdInit();
 	if (!uart_ready) {
 		return;
 	}
+
+	uartCmdRecover();
 
 	/* Assemble a line: \n or \r ends it (\r\n counts as one) */
 	for (;;) {
@@ -1250,5 +1274,17 @@ void uartCmdPoll(void)
 			line[line_len++] = (char)c;
 		}
 		/* over-long line: swallow bytes until the end and drop it */
+	}
+
+	/* 串口输入诊断：计数有变化时打印（最多每秒一条），在 scheduler 线程上下文，
+	 * 不依赖网络工作队列，因此能真实反映 RX 是否还在进数据。*/
+	if ((rx_bytes != lastBytes || rx_lines != lastLines || rx_errs != lastErrs) &&
+	    (k_uptime_get() - lastPrint) >= 1000) {
+		lastBytes = rx_bytes;
+		lastLines = rx_lines;
+		lastErrs = rx_errs;
+		lastPrint = k_uptime_get();
+		printk("CMDRX: 收到 %u 字节, 执行 %u 行, 错误 %u\r\n",
+		       (unsigned int)rx_bytes, (unsigned int)rx_lines, (unsigned int)rx_errs);
 	}
 }

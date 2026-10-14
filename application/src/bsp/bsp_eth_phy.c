@@ -732,19 +732,6 @@ static void linkMonHandler(struct k_work *work)
 						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
 				}
 			}
-			{
-				/* 串口输入诊断：只在计数变化时打印，证明 RX 是否在收数据 */
-				static uint32_t lastRxBytes, lastRxLines;
-				uint32_t rxBytes = 0, rxLines = 0;
-
-				uartCmdGetStats(&rxBytes, &rxLines);
-				if (rxBytes != lastRxBytes || rxLines != lastRxLines) {
-					lastRxBytes = rxBytes;
-					lastRxLines = rxLines;
-					printk("CMDRX: 收到 %u 字节, 执行 %u 行\r\n", rxBytes, rxLines);
-				}
-			}
-
 			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
 #if ETH_LOOPBACK_TEST_ON_BOOT
 				phyLoopbackSelfTestStart();   /* 链路首次 up 时启动一次性环回自测线程 */
