@@ -38,6 +38,9 @@ void bspEthPhyLoopbackTestStart(void);
 /* 发一批广播 UDP 并对比 MAC 的 MMC 发送计数，判断 MAC 是否真的把帧发了出去 */
 void bspEthMmcTxTest(void);
 
+/* 运行时切换 REF_CLK 方向（CTRL2.bit7）：1=输出(2xXI=100MHz，仅诊断用)，0=安全默认 */
+void bspEthRefClkOut(unsigned int enable);
+
 /* 打印 PHY 全部寄存器 0x00-0x1F（与手册逐条对照）*/
 void bspEthPhyDumpAll(void);
 

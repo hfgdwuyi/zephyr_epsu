@@ -372,6 +372,32 @@ __maybe_unused static void txWaveStart(void)
 			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 }
 
+/* ---- 运行时切换 REF_CLK 方向（CTRL2.bit7）——仅用于诊断，默认必须为 0 ----
+ * 警告：bit7=1 时 PHY 会在 REF_CLK 脚输出 2xXI(=100MHz)。本板 REF_CLK 与 XI/PA1
+ * 是分开的（有独立上拉），因此该操作不会与振荡器对驱；但若有人把 REF_CLK 与
+ * XI/PA1 并接，则绝不可置 1（会 output-vs-output 对驱，有损坏风险）。*/
+void bspEthRefClkOut(unsigned int enable)
+{
+	uint16_t ctrl2 = 0;
+
+	if (phyRd(REG_CTRL2, &ctrl2) != 0) {
+		printk("ETH-REFCLK: 读 CTRL2 失败\r\n");
+		return;
+	}
+	if (enable) {
+		ctrl2 |= BIT(7);
+	} else {
+		ctrl2 &= (uint16_t)~BIT(7);
+	}
+	(void)phyWr(REG_CTRL2, ctrl2);
+	(void)phyRd(REG_CTRL2, &ctrl2);
+	printk("ETH-REFCLK: CTRL2=0x%04X refclk_sel=%u %s\r\n",
+	       ctrl2, (unsigned int)((ctrl2 >> 7) & 1u),
+	       (ctrl2 & BIT(7)) ?
+		"(PHY 正输出 2xXI：量到 100MHz=驱动正常 / 无输出=驱动已损坏；切勿与 XI/PA1 并接!)" :
+		"(未输出，安全默认值)");
+}
+
 /* ---- PHY 全寄存器 dump（0x00..0x1F）：与手册逐一对照，排除"某个使能位是关的"---- */
 void bspEthPhyDumpAll(void)
 {
