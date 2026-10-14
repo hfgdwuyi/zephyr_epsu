@@ -42,6 +42,15 @@
 
 #define CTRL2_REF_CLK_SEL  BIT(7)
 
+/* REF_CLK 模式：1 = 置位 CTRL2.bit7，0 = 清位。
+ *
+ * 现场实测（板载 XI = 50MHz 振荡器）：REF_CLK 引脚输出 **100MHz**，
+ * 而 H7 的 RMII 参考时钟必须是 **50MHz** —— 说明这颗 PHY 把 XI 倍频了
+ * （数据手册的默认设计是"25MHz 晶振 → REF_CLK 输出 50MHz"）。
+ * 这里把该位清 0 试另一条内部路径：若 REF_CLK 变成 50MHz 则纯软件可解；
+ * 若变成 25MHz 或没有输出，则必须改硬件（XI 换 25MHz，或把 50MHz 直接引到 PA1）。*/
+#define PHY_REFCLK_SEL 0
+
 /* 只用到 Instance（MDIO 寄存器在 MAC 寄存器块里），不需要完整 HAL 初始化 */
 static ETH_HandleTypeDef hethMdio;
 
@@ -154,9 +163,14 @@ int bspEthPhyFixup(void)
 		}
 	}
 
-	/* 4) REF_CLK 选择 50MHz 输出（H7 RMII 参考时钟）*/
-	if (phyRd(REG_CTRL2, &ctrl2) == 0 && !(ctrl2 & CTRL2_REF_CLK_SEL)) {
-		(void)phyWr(REG_CTRL2, (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL));
+	/* 4) REF_CLK 模式选择（H7 RMII 需要 50MHz，见 PHY_REFCLK_SEL 说明）*/
+	if (phyRd(REG_CTRL2, &ctrl2) == 0) {
+		uint16_t want = PHY_REFCLK_SEL ? (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL)
+					       : (uint16_t)(ctrl2 & ~CTRL2_REF_CLK_SEL);
+
+		if (want != ctrl2) {
+			(void)phyWr(REG_CTRL2, want);
+		}
 	}
 
 	/* 5) 使能并重启自协商 */
@@ -188,9 +202,14 @@ int bspEthPhyRefix(void)
 		changed = true;
 	}
 
-	if (phyRd(REG_CTRL2, &ctrl2) == 0 && !(ctrl2 & CTRL2_REF_CLK_SEL)) {
-		(void)phyWr(REG_CTRL2, (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL));
-		changed = true;
+	if (phyRd(REG_CTRL2, &ctrl2) == 0) {
+		uint16_t want = PHY_REFCLK_SEL ? (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL)
+					       : (uint16_t)(ctrl2 & ~CTRL2_REF_CLK_SEL);
+
+		if (want != ctrl2) {
+			(void)phyWr(REG_CTRL2, want);
+			changed = true;
+		}
 	}
 
 	if (changed) {
