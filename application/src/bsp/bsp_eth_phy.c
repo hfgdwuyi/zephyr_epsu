@@ -352,6 +352,26 @@ static void linkMonHandler(struct k_work *work)
 						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
 				}
 			}
+			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
+				/* 链路刚 up 时打印一次 MAC 侧关键寄存器：
+				 * AHB1ENR 的 ETH1MAC/TX/RX 门控、MACCR 的 TE/RE、DMAMR 的 SWR、
+				 * MACPFR（地址过滤）——用来区分"能收不能发"是门控/TE 没置位还是引脚侧。*/
+				ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+
+				printk("           ETHREG: AHB1ENR=0x%08X (MAC=%u TX=%u RX=%u)"
+				       " MACCR=0x%08X (RE=%u TE=%u) DMAMR=0x%08X (SWR=%u) MACPFR=0x%08X\r\n",
+				       (unsigned int)RCC->AHB1ENR,
+				       (unsigned int)((RCC->AHB1ENR >> 15) & 1u),
+				       (unsigned int)((RCC->AHB1ENR >> 16) & 1u),
+				       (unsigned int)((RCC->AHB1ENR >> 17) & 1u),
+				       (unsigned int)eth->MACCR,
+				       (unsigned int)(eth->MACCR & 1u),
+				       (unsigned int)((eth->MACCR >> 1) & 1u),
+				       (unsigned int)eth->DMAMR,
+				       (unsigned int)((eth->DMAMR & ETH_DMAMR_SWR) ? 1u : 0u),
+				       (unsigned int)eth->MACPFR);
+			}
+
 			if (iface != NULL) {
 				struct net_linkaddr *ll = net_if_get_link_addr(iface);
 
