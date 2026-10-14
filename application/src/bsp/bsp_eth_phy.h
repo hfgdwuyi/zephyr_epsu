@@ -38,6 +38,9 @@ void bspEthPhyLoopbackTestStart(void);
 /* 发一批广播 UDP 并对比 MAC 的 MMC 发送计数，判断 MAC 是否真的把帧发了出去 */
 void bspEthMmcTxTest(void);
 
+/* 只软复位 PHY 回到 strap 默认值、不写任何寄存器（对比参考工程做法；重启恢复）*/
+void bspEthPhyToStrapDefault(void);
+
 /* 运行时切换 REF_CLK 方向（CTRL2.bit7）：1=输出(2xXI=100MHz，仅诊断用)，0=安全默认 */
 void bspEthRefClkOut(unsigned int enable);
 

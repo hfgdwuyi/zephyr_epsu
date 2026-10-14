@@ -372,6 +372,27 @@ __maybe_unused static void txWaveStart(void)
 			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 }
 
+/* ---- 只做一次 PHY 软复位、之后不写任何寄存器：回到 strap 默认值 ----
+ * 用途：参考工程(同一 PHY 电路)的 PHY 初始化**一个寄存器都不写**却工作正常，
+ * 因此这里验证"我们的寄存器修正是否反而破坏了发送通路"。
+ * 注意：复位后 PHY 处于 strap 默认（可能是 factory mode / 非 RMII），RX 也可能
+ * 暂时失效 —— 这本身也是有用信息。恢复：重启（开机 fixup 会重新修正）。*/
+void bspEthPhyToStrapDefault(void)
+{
+	uint16_t bmcr = 0;
+
+	printk("ETH-STRAP: 软复位 PHY，回到 strap 默认值，之后不写任何寄存器\r\n");
+	(void)phyWr(REG_BMCR, BMCR_RESET);
+	for (int i = 0; i < 50; i++) {
+		k_msleep(10);
+		if (phyRd(REG_BMCR, &bmcr) == 0 && !(bmcr & BMCR_RESET)) {
+			break;
+		}
+	}
+	bspEthPhyDump("strap");   /* 打印复位后状态（含 OMSO/CTRL2）*/
+	printk("ETH-STRAP: 已回到 strap 默认；测完请重启恢复（reboot）\r\n");
+}
+
 /* ---- 运行时切换 REF_CLK 方向（CTRL2.bit7）——仅用于诊断，默认必须为 0 ----
  * 警告：bit7=1 时 PHY 会在 REF_CLK 脚输出 2xXI(=100MHz)。本板 REF_CLK 与 XI/PA1
  * 是分开的（有独立上拉），因此该操作不会与振荡器对驱；但若有人把 REF_CLK 与
