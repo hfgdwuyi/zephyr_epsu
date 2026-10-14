@@ -273,13 +273,38 @@ static void linkMonHandler(struct k_work *work)
 						 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
 						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
 				}
+
+				/* ARP 层只认 NET_ADDR_PREFERRED 的地址（if_get_addr）：若地址是在
+				 * 接口起来之前加的，状态可能不是 PREFERRED → 收到"问本机 IP"的 ARP
+				 * 请求会被静默丢弃、不回包。这里检测并摘掉重加一次自愈。*/
+				if (net_if_is_up(iface) && ifaddr != NULL &&
+				    net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) == NULL) {
+					struct net_in_addr a;
+					struct net_in_addr m;
+
+					if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_ADDR, &a) == 0) {
+						(void)net_if_ipv4_addr_rm(iface, &a);
+						if (net_if_ipv4_addr_add(iface, &a, NET_ADDR_MANUAL, 0) != NULL) {
+							if (net_addr_pton(AF_INET,
+									  CONFIG_NET_CONFIG_MY_IPV4_NETMASK, &m) == 0) {
+								(void)net_if_ipv4_set_netmask_by_addr(iface, &a, &m);
+							}
+						}
+						printk("           NET: re-add ipv4 %s -> %s\r\n",
+						       CONFIG_NET_CONFIG_MY_IPV4_ADDR,
+						       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL)
+							       ? "PREFERRED" : "still not preferred");
+					}
+				}
 			}
 			if (iface != NULL) {
 				struct net_linkaddr *ll = net_if_get_link_addr(iface);
 
-				printk("           NET: iface=%s carrier=%s ipv4=%s mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+				printk("           NET: idx=%d iface=%s carrier=%s pref=%u ipv4=%s mac=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+				       net_if_get_by_iface(iface),
 				       net_if_is_up(iface) ? "up" : "down",
-				       net_if_is_carrier_ok(iface) ? "ok" : "off", ip,
+				       net_if_is_carrier_ok(iface) ? "ok" : "off",
+				       (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL) ? 1u : 0u, ip,
 				       (ll && ll->len >= 6) ? ll->addr[0] : 0, (ll && ll->len >= 6) ? ll->addr[1] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[2] : 0, (ll && ll->len >= 6) ? ll->addr[3] : 0,
 				       (ll && ll->len >= 6) ? ll->addr[4] : 0, (ll && ll->len >= 6) ? ll->addr[5] : 0);
