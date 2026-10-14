@@ -417,14 +417,18 @@ static void cmdNetInfo(void)
 		/* KSZ8081 关键寄存器：0x16=OMSO(strap 覆盖, bit15=factory mode),
 		 * 0x1F=CTRL2(bit7=REF_CLK_SEL), 0x01=BMSR(链路/自协商) */
 		const struct device *phy = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(eth_phy));
-		uint32_t omso = 0, ctrl2 = 0, bmsr = 0;
+		uint32_t omso = 0, ctrl2 = 0, bmsr = 0, anlpar = 0;
 
 		if (phy != NULL && device_is_ready(phy)) {
 			(void)phy_read(phy, 0x16, &omso);
 			(void)phy_read(phy, 0x1F, &ctrl2);
 			(void)phy_read(phy, 0x01, &bmsr);
-			printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)  BMSR=0x%04X\r\n",
-			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u, bmsr);
+			(void)phy_read(phy, 0x05, &anlpar);
+			printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
+			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
+			printk("     BMSR=0x%04X link=%u aneg_done=%u  ANLPAR=0x%04X %s\r\n",
+			       bmsr, (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, anlpar,
+			       (anlpar == 0) ? "(无对端)" : "(对端有应答)");
 		} else {
 			printk("PHY: device not ready\r\n");
 		}

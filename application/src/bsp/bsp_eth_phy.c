@@ -238,25 +238,33 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  * 上电 50ms 时 BMSR 的 link 位必然为 0（自协商要 1~3 秒），单看启动日志容易误判；
  * 这里每 2 秒报一次实时链路/自协商状态，共 24 秒。*/
 static struct k_work_delayable linkMonWork;
-static uint8_t linkMonCount;
+static uint8_t linkMonFast;   /* 前 24 秒内的快速打印计数 */
+static uint16_t linkMonPrevBmsr = 0xFFFFu;
+static uint16_t linkMonPrevAnlpar = 0xFFFFu;
 
 static void linkMonHandler(struct k_work *work)
 {
 	uint16_t bmsr = 0, bmcr = 0, anlpar = 0;
+	bool fast = (linkMonFast < 12);   /* 开机前 24 秒：每次都打；之后：状态变化才打 */
 	ARG_UNUSED(work);
 
 	if (phyRd(REG_BMSR, &bmsr) == 0 && phyRd(REG_BMCR, &bmcr) == 0) {
 		(void)phyRd(REG_ANLPAR, &anlpar);
-		printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u"
-		       " | ANLPAR=0x%04X %s\r\n",
-		       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,
-		       (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, bmcr, (bmcr >> 12) & 1u,
-		       anlpar, (anlpar == 0) ? "(没收到任何链路脉冲/无对端)" : "(对端有应答)");
+		if (fast || bmsr != linkMonPrevBmsr || anlpar != linkMonPrevAnlpar) {
+			printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u"
+			       " | ANLPAR=0x%04X %s\r\n",
+			       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,
+			       (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, bmcr, (bmcr >> 12) & 1u,
+			       anlpar, (anlpar == 0) ? "(没收到任何链路脉冲/无对端)" : "(对端有应答)");
+		}
+		linkMonPrevBmsr = bmsr;
+		linkMonPrevAnlpar = anlpar;
 	}
 
-	if (++linkMonCount < 12) {
-		k_work_reschedule(&linkMonWork, K_SECONDS(2));
+	if (fast) {
+		linkMonFast++;
 	}
+	k_work_reschedule(&linkMonWork, K_SECONDS(fast ? 2 : 4));
 }
 
 static int linkMonStart(void)
