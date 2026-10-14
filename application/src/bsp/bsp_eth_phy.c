@@ -314,7 +314,7 @@ static volatile bool txWaveRunning = true;   /* ethtoggle 命令会置 false，�
  * 哪个脚），在 **PHY 一侧** 用万用表量对应管脚：跟着 0/3.3V 跳 = 该网络通；
  * 纹丝不动 = 断线/虚焊。全部结束后恢复 AF11，以太网恢复正常工作。
  * bring-up 结束可把宏置 0（或用手动命令 ethtoggle）。*/
-#define ETH_TXPIN_WAVE_ON_BOOT 1
+#define ETH_TXPIN_WAVE_ON_BOOT 0   /* 三根 TX 线已用波形验证通过 */
 
 K_THREAD_STACK_DEFINE(txWaveStack, 1536);
 static struct k_thread txWaveThread;
@@ -358,12 +358,63 @@ static void txWaveThreadFn(void *a, void *b, void *c)
 	printk("ETHTGL: 循环波形已停止（全部恢复 AF11）\r\n");
 }
 
-static void txWaveStart(void)
+__maybe_unused static void txWaveStart(void)
 {
 	(void)k_thread_create(&txWaveThread, txWaveStack,
 			      K_THREAD_STACK_SIZEOF(txWaveStack),
 			      txWaveThreadFn, NULL, NULL, NULL,
 			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+}
+
+/* ---- MAC 发送计数验证（最后一环：MAC 到底有没有真的把帧发出去）----
+ * 发若干广播 UDP（不需 ARP，立刻进 MAC），对比发送前后 MAC 的 MMC 计数：
+ *   MMCTIR   bit21 = TX good packet 计数中断状态（读后自动清）
+ *   MMCTPCGR       = TX good packet 计数
+ * 计数增长 => MAC 确实发出去了 => 问题在 PHY 侧（换 PHY）
+ * 计数不变 => MAC/DMA 根本没发   => 问题在驱动/MAC 配置侧 */
+#define ETH_MMC_TXGPKTIS  BIT(21)
+
+void bspEthMmcTxTest(void)
+{
+	static const char payload[] = "ethmmc";
+	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+	struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
+	uint32_t tir0, tir1, cnt0, cnt1;
+	int fd, sent = 0;
+
+	tir0 = eth->MMCTIR;          /* 读清状态位 */
+	cnt0 = eth->MMCTPCGR;
+
+	fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (fd >= 0) {
+		int on = 1;
+		struct net_if *iface = net_if_get_default();
+
+		(void)zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &on, sizeof(on));
+		bcast.sin_addr.s4_addr32[0] = 0xFFFFFFFFu;   /* 255.255.255.255 */
+		if (iface != NULL) {
+			(void)net_if_up(iface);
+		}
+		for (int i = 0; i < 20; i++) {
+			if (zsock_sendto(fd, payload, sizeof(payload), 0,
+					 (struct sockaddr *)&bcast, sizeof(bcast)) >= 0) {
+				sent++;
+			}
+			k_msleep(5);
+		}
+		zsock_close(fd);
+	}
+
+	tir1 = eth->MMCTIR;
+	cnt1 = eth->MMCTPCGR;
+
+	printk("ETHMMC: 广播发包 %d 个 | TXGPKTIS(前/后)=%u/%u | TX_PKT_GOOD %u -> %u (%+d)\r\n",
+	       sent, (tir0 & ETH_MMC_TXGPKTIS) ? 1u : 0u, (tir1 & ETH_MMC_TXGPKTIS) ? 1u : 0u,
+	       (unsigned int)cnt0, (unsigned int)cnt1, (int)(cnt1 - cnt0));
+	printk("ETHMMC: %s\r\n",
+	       (cnt1 != cnt0 || (tir1 & ETH_MMC_TXGPKTIS)) ?
+		"=> MAC 已把帧发出（问题在 PHY 侧，考虑换 PHY）" :
+		"=> MAC 没有发出任何帧（问题在 MAC/DMA/驱动侧）");
 }
 
 /* ---- TX 引脚慢方波输出（MCU 为 BGA、探不到 MCU 引脚时用）----
@@ -675,6 +726,7 @@ static void linkMonHandler(struct k_work *work)
 			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
 #if ETH_LOOPBACK_TEST_ON_BOOT
 				phyLoopbackSelfTestStart();   /* 链路首次 up 时启动一次性环回自测线程 */
+				bspEthMmcTxTest();            /* 链路首次 up 时验证 MAC 是否真的发出帧 */
 #endif
 				/* 链路刚 up 时打印一次 MAC 侧关键寄存器：
 				 * AHB1ENR 的 ETH1MAC/TX/RX 门控、MACCR 的 TE/RE、DMAMR 的 SWR、

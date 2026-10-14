@@ -171,6 +171,7 @@ static void cmdHelp(void)
 		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n"
 		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n"
 		  "  ethloop                 - run PHY internal loopback self-test\r\n"
+		    "  ethmmc                  - send broadcast UDP, check MAC MMC tx counters\r\n"
 		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n");
 }
 
@@ -1173,6 +1174,10 @@ static void uartCmdExecute(char *cmdline)
 		} else {
 			bspEthTxToggle((uint8_t)(args[0] - '0'));
 		}
+	} else if (strcmp(cmd, "ethmmc") == 0) {
+		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
+		bspEthMmcTxTest();
+		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
 	} else if (strcmp(cmd, "ethloop") == 0) {
 		/* 立刻跑一次 PHY 内部环回自测：验证 MCU<->PHY 的 RMII 连线 */
 		bspEthPhyLoopbackTestStart();

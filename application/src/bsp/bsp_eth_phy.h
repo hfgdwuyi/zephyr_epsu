@@ -35,6 +35,9 @@ void bspEthTxToggle(uint8_t pin);
 /* 立即启动一次 PHY 内部环回自测（结果打印 ETH-LOOP-RESULT: OK/FAIL）*/
 void bspEthPhyLoopbackTestStart(void);
 
+/* 发一批广播 UDP 并对比 MAC 的 MMC 发送计数，判断 MAC 是否真的把帧发了出去 */
+void bspEthMmcTxTest(void);
+
 /* 打印当前 PHY 关键寄存器（供 netinfo 等诊断使用）*/
 void bspEthPhyDump(const char *tag);
 
