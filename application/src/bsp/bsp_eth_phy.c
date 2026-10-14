@@ -16,6 +16,9 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_ip.h>
+
 #include <stm32h7xx_hal.h>
 #include <stm32h7xx_ll_gpio.h>
 
@@ -254,6 +257,22 @@ static void linkMonHandler(struct k_work *work)
 	if (phyRd(REG_BMSR, &bmsr) == 0 && phyRd(REG_BMCR, &bmcr) == 0) {
 		(void)phyRd(REG_ANLPAR, &anlpar);
 		if (fast || bmsr != linkMonPrevBmsr || anlpar != linkMonPrevAnlpar) {
+			struct net_if *iface = net_if_get_default();
+			char ip[NET_IPV4_ADDR_LEN] = "-";
+			struct net_in_addr *ifaddr;
+
+			if (iface != NULL) {
+				ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
+				if (ifaddr != NULL) {
+					snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
+						 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
+						 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
+				}
+			}
+			printk("           NET: iface=%s carrier=%s ipv4=%s\r\n",
+			       (iface == NULL) ? "none" : (net_if_is_up(iface) ? "up" : "down"),
+			       (iface == NULL) ? "-" : (net_if_is_carrier_ok(iface) ? "ok" : "off"),
+			       ip);
 			printk("ETH-LINK[t=%us]: BMSR=0x%04X link=%u aneg_done=%u | BMCR=0x%04X aneg_en=%u"
 			       " | ANLPAR=0x%04X %s\r\n",
 			       (unsigned int)(k_uptime_get_32() / 1000u), bmsr,

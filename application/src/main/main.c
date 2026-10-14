@@ -146,7 +146,11 @@ static void ethBringUp(void)
 		       CONFIG_NET_CONFIG_MY_IPV4_NETMASK);
 	}
 
-	(void)net_if_up(iface);
+	if (net_if_up(iface) != 0) {
+		printk("ETH: net_if_up failed\n");
+	} else {
+		printk("ETH: iface up\n");
+	}
 }
 
 /* ---- Heartbeat LED thread ---- */
