@@ -24,6 +24,7 @@
 #include <stm32h7xx_ll_gpio.h>
 
 #include "bsp_eth_phy.h"
+#include "bsp_wtdg.h"
 
 #define PHY_ADDR 0x00
 
@@ -182,6 +183,20 @@ int bspEthPhyFixup(void)
 
 	bspEthPhyDump("before");
 
+	/* 0) 清除 loopback(bit14) / 掉电(bit11) / 隔离(bit10)：
+	 * 环回自测若在恢复前被复位打断，PHY 会一直停在环回（PHY 寄存器不受 MCU 复位
+	 * 影响），表现为"链路正常但一个包都发不出去"。这里开机无条件清掉。*/
+	if (phyRd(REG_BMCR, &bmcr) == 0) {
+		uint16_t fixed = (uint16_t)(bmcr & ~(BIT(14) | BIT(11) | BIT(10)));
+
+		if (fixed != bmcr) {
+			printk("ETH-PHY: 清除 PHY loopback/掉电/隔离位 (BMCR 0x%04X -> 0x%04X)\r\n",
+			       bmcr, fixed);
+			(void)phyWr(REG_BMCR, fixed);
+			bmcr = fixed;
+		}
+	}
+
 	/* 1) 退出 factory mode / 关 NAND tree，把接口强制为 RMII */
 	if (phyRd(REG_OMSO, &omso) == 0) {
 		uint16_t want = (uint16_t)((omso & ~(OMSO_FACTORY_MODE | OMSO_NAND_TREE |
@@ -298,6 +313,37 @@ SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
  *   能在自己的 socket 收到  ⇒ MCU→PHY(TX) 与 PHY→MCU(RX) 两组连线都通 ✓
  *   收不到                  ⇒ 这两组连线中断路/接错 ✗（"能收不能发"的根因）
  * 环回期间对端(交换机/Mac)的链路会短暂断开，测完自动恢复并重启自协商。*/
+static void phyLoopbackSelfTest(void);
+
+/* 环回自测放到独立线程（4KB 栈）里跑：它要调 socket/poll、会阻塞数百毫秒，
+ * 放在系统工作队列里既会饿死其它 work，也可能爆栈触发复位。*/
+K_THREAD_STACK_DEFINE(phyLoopStack, 4096);
+static struct k_thread phyLoopThread;
+static bool phyLoopStarted;
+
+static void phyLoopThreadFn(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	bspWtdgFeed();
+	phyLoopbackSelfTest();
+	bspWtdgFeed();
+}
+
+static void phyLoopbackSelfTestStart(void)
+{
+	if (phyLoopStarted) {
+		return;
+	}
+	phyLoopStarted = true;
+	(void)k_thread_create(&phyLoopThread, phyLoopStack,
+			      K_THREAD_STACK_SIZEOF(phyLoopStack),
+			      phyLoopThreadFn, NULL, NULL, NULL,
+			      K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+}
+
 static void phyLoopbackSelfTest(void)
 {
 	static const char payload[] = "phloopback";
@@ -347,7 +393,14 @@ static void phyLoopbackSelfTest(void)
 	{
 		struct zsock_pollfd pfd = { .fd = fd, .events = ZSOCK_POLLIN };
 
-		if (zsock_poll(&pfd, 1, 600) > 0) {
+		for (int i = 0; i < 3; i++) {
+			bspWtdgFeed();
+			if (zsock_poll(&pfd, 1, 200) > 0) {
+				break;
+			}
+		}
+
+		if (zsock_poll(&pfd, 1, 0) > 0) {
 			n = zsock_recv(fd, rxbuf, sizeof(rxbuf), 0);
 			if (n == (int)sizeof(payload) &&
 			    memcmp(rxbuf, payload, sizeof(payload)) == 0) {
@@ -482,7 +535,7 @@ static void linkMonHandler(struct k_work *work)
 				}
 			}
 			if (iface != NULL && (bmsr & BIT(2)) && !(linkMonPrevBmsr & BIT(2))) {
-				phyLoopbackSelfTest();   /* 链路首次 up 时做一次 PHY 环回自测 */
+				phyLoopbackSelfTestStart();   /* 链路首次 up 时启动一次性环回自测线程 */
 				/* 链路刚 up 时打印一次 MAC 侧关键寄存器：
 				 * AHB1ENR 的 ETH1MAC/TX/RX 门控、MACCR 的 TE/RE、DMAMR 的 SWR、
 				 * MACPFR（地址过滤）——用来区分"能收不能发"是门控/TE 没置位还是引脚侧。*/
