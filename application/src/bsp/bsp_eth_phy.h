@@ -1,0 +1,23 @@
+/* KSZ8081 PHY 上电 strap 修复（以太网 bring-up 用）
+ *
+ * 背景：本板 KSZ8081RND 上电后 OMSO(0x16) 的 factory-mode 位 = 1。该状态下
+ * PHY 不在 REF_CLK 引脚输出 50MHz，H7 的 ETH MAC 拿不到 RMII 参考时钟，
+ * DMA 软复位(DMAMR.SWR)永远等不到完成 → HAL_ETH_Init 返回 HAL_ERROR。
+ *
+ * Zephyr 的 KSZ8081 专用驱动遇到 factory mode 会直接返回 -ETIMEDOUT（它清
+ * factory mode 的代码在另一个函数里，走不到），于是 PHY 设备 not ready、eth
+ * 驱动连链路回调都不挂。因此这里用通用 PHY 驱动 + 本模块自行修正：
+ *   OMSO  : 清 factory mode / NAND tree，强制 RMII
+ *   CTRL2 : REF_CLK_SEL = 1 → REF_CLK 输出 50MHz
+ *
+ * 执行时机：SYS_INIT POST_KERNEL 57 —— MDIO 驱动(50) 之后、ETH MAC(60) 之前。*/
+#ifndef BSP_ETH_PHY_H_
+#define BSP_ETH_PHY_H_
+
+/* 打印并修正 KSZ8081 的 strap 覆盖寄存器；返回 0 表示流程走完（不保证硬件一定好）*/
+int bspEthPhyFixup(void);
+
+/* 打印当前 PHY 关键寄存器（供 netinfo 等诊断使用）*/
+void bspEthPhyDump(const char *tag);
+
+#endif /* BSP_ETH_PHY_H_ */

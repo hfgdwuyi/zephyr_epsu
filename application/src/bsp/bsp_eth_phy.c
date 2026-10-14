@@ -1,0 +1,172 @@
+/* KSZ8081 PHY strap 修正（必须在 ETH MAC 初始化之前跑）
+ *
+ * 背景：本板 KSZ8081RND 上电后 OMSO(0x16) 的 factory-mode 位 = 1。该状态下 PHY
+ * 不在 REF_CLK 引脚输出 50MHz，H7 的 ETH MAC 拿不到 RMII 参考时钟，DMA 软复位
+ * (DMAMR.SWR) 永远完不成 → HAL_ETH_Init 返回 HAL_ERROR。
+ *
+ * 为什么不用 Zephyr 的 mdio/PHY 设备：
+ *   mdio 是 MAC 的子节点，Zephyr 构建期强制"子节点不得早于父节点初始化"，因此
+ *   无法让 PHY 配置排在 MAC 初始化之前；而 KSZ8081 专用驱动遇到 factory mode
+ *   会直接 -ETIMEDOUT 退出、导致 PHY 设备 not ready（eth 驱动连链路回调都不挂）。
+ * 所以这里在 POST_KERNEL 59（MAC 的 60 之前），自己把 MDIO 通路搭起来（使能
+ * ETH1MAC 时钟 + 配 MDIO 引脚 + 设分频），用 STM32 HAL 的 PHY 寄存器接口直接
+ * 读写，把 OMSO/CTRL2 修好。MAC 驱动 60 初始化时就能正常起时钟。*/
+
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+
+#include <stm32h7xx_hal.h>
+#include <stm32h7xx_ll_gpio.h>
+
+#include "bsp_eth_phy.h"
+
+#define PHY_ADDR 0x00
+
+#define REG_BMCR   0x00u /* 基本控制：bit15=软复位, bit12=自协商使能, bit9=重启自协商 */
+#define REG_BMSR   0x01u /* 基本状态：bit2 = link up */
+#define REG_PHYID1 0x02u
+#define REG_PHYID2 0x03u
+#define REG_OMSO   0x16u /* Operation Mode Strap Override */
+#define REG_CTRL2  0x1Fu /* bit7 = REF_CLK_SEL */
+
+#define BMCR_RESET         BIT(15)
+#define BMCR_ANENABLE      BIT(12)
+#define BMCR_ANRESTART     BIT(9)
+
+#define OMSO_FACTORY_MODE  BIT(15)
+#define OMSO_NAND_TREE     BIT(5)
+#define OMSO_RMII_OVERRIDE BIT(1)
+#define OMSO_MII_OVERRIDE  BIT(0)
+
+#define CTRL2_REF_CLK_SEL  BIT(7)
+
+/* 只用到 Instance（MDIO 寄存器在 MAC 寄存器块里），不需要完整 HAL 初始化 */
+static ETH_HandleTypeDef hethMdio;
+
+static int phyRd(uint8_t reg, uint16_t *val)
+{
+	uint32_t v = 0;
+
+	if (HAL_ETH_ReadPHYRegister(&hethMdio, PHY_ADDR, reg, &v) != HAL_OK) {
+		return -EIO;
+	}
+	*val = (uint16_t)v;
+	return 0;
+}
+
+static int phyWr(uint8_t reg, uint16_t val)
+{
+	return (HAL_ETH_WritePHYRegister(&hethMdio, PHY_ADDR, reg, val) == HAL_OK) ? 0 : -EIO;
+}
+
+void bspEthPhyDump(const char *tag)
+{
+	uint16_t id1 = 0, id2 = 0, bmcr = 0, bmsr = 0, omso = 0, ctrl2 = 0;
+
+	(void)phyRd(REG_PHYID1, &id1);
+	(void)phyRd(REG_PHYID2, &id2);
+	(void)phyRd(REG_BMCR, &bmcr);
+	(void)phyRd(REG_BMSR, &bmsr);
+	(void)phyRd(REG_OMSO, &omso);
+	(void)phyRd(REG_CTRL2, &ctrl2);
+
+	printk("ETH-PHY[%s]: ID=0x%04X%04X BMCR=0x%04X BMSR=0x%04X link=%u\r\n",
+	       tag, id1, id2, bmcr, bmsr, (bmsr >> 2) & 1u);
+	printk("            OMSO=0x%04X (factory=%u rmii=%u) CTRL2=0x%04X (refclk_sel=%u)\r\n",
+	       omso, (omso >> 15) & 1u, (omso >> 1) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
+}
+
+/* MAC 初始化之前，自己把 MDIO 通路搭起来（eth 驱动的 pinctrl/时钟此时还没跑）*/
+static void mdioBringUp(void)
+{
+	/* MDIO 寄存器在 ETH1MAC 里，先开它的时钟 */
+	__HAL_RCC_ETH1MAC_CLK_ENABLE();
+
+	/* PA2 = ETH_MDIO, PC1 = ETH_MDC（AF11）。eth 驱动稍后会用自己的 pinctrl
+	 * 再配一遍，配置相同、幂等。*/
+	LL_GPIO_SetPinMode(GPIOA, LL_GPIO_PIN_2, LL_GPIO_MODE_ALTERNATE);
+	LL_GPIO_SetAFPin_0_7(GPIOA, LL_GPIO_PIN_2, LL_GPIO_AF_11);
+	LL_GPIO_SetPinSpeed(GPIOA, LL_GPIO_PIN_2, LL_GPIO_SPEED_FREQ_VERY_HIGH);
+	LL_GPIO_SetPinOutputType(GPIOA, LL_GPIO_PIN_2, LL_GPIO_OUTPUT_PUSHPULL);
+	LL_GPIO_SetPinPull(GPIOA, LL_GPIO_PIN_2, LL_GPIO_PULL_NO);
+
+	LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_1, LL_GPIO_MODE_ALTERNATE);
+	LL_GPIO_SetAFPin_0_7(GPIOC, LL_GPIO_PIN_1, LL_GPIO_AF_11);
+	LL_GPIO_SetPinSpeed(GPIOC, LL_GPIO_PIN_1, LL_GPIO_SPEED_FREQ_VERY_HIGH);
+	LL_GPIO_SetPinOutputType(GPIOC, LL_GPIO_PIN_1, LL_GPIO_OUTPUT_PUSHPULL);
+	LL_GPIO_SetPinPull(GPIOC, LL_GPIO_PIN_1, LL_GPIO_PULL_NO);
+
+	hethMdio.Instance = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+	HAL_ETH_SetMDIOClockRange(&hethMdio);
+
+	printk("ETH-PHY: MDIO up (HCLK=%u Hz, MACMDIOAR=0x%08X)\r\n",
+	       (unsigned int)HAL_RCC_GetHCLKFreq(),
+	       (unsigned int)hethMdio.Instance->MACMDIOAR);
+}
+
+int bspEthPhyFixup(void)
+{
+	uint16_t id1 = 0, id2 = 0, omso = 0, ctrl2 = 0, bmcr = 0, omsoRst = 0;
+
+	mdioBringUp();
+
+	if (phyRd(REG_PHYID1, &id1) != 0 || phyRd(REG_PHYID2, &id2) != 0) {
+		printk("ETH-PHY: MDIO 读不到 PHY，跳过 strap 修正\r\n");
+		return -EIO;
+	}
+
+	bspEthPhyDump("before");
+
+	/* 1) 退出 factory mode / 关 NAND tree，把接口强制为 RMII */
+	if (phyRd(REG_OMSO, &omso) == 0) {
+		uint16_t want = (uint16_t)((omso & ~(OMSO_FACTORY_MODE | OMSO_NAND_TREE |
+						     OMSO_MII_OVERRIDE)) | OMSO_RMII_OVERRIDE);
+
+		if (want != omso) {
+			(void)phyWr(REG_OMSO, want);
+		}
+	}
+
+	/* 2) 软复位一次，并观察复位后 factory mode 是否回来 —— 这决定"通用 PHY
+	 * 驱动稍后自己复位 PHY"会不会把我们的修正冲掉。*/
+	(void)phyWr(REG_BMCR, BMCR_RESET);
+	for (int i = 0; i < 50; i++) {
+		k_msleep(10);
+		if (phyRd(REG_BMCR, &bmcr) == 0 && !(bmcr & BMCR_RESET)) {
+			break;
+		}
+	}
+	if (phyRd(REG_OMSO, &omsoRst) == 0) {
+		printk("ETH-PHY: OMSO after reset = 0x%04X (factory=%u) %s\r\n",
+		       omsoRst, (omsoRst >> 15) & 1u,
+		       (omsoRst & OMSO_FACTORY_MODE) ? "<- 复位会恢复 factory mode!" : "<- 复位不影响");
+	}
+
+	/* 3) 复位后重新清一遍（若复位恢复了 strap，这里必须再清）*/
+	if (phyRd(REG_OMSO, &omso) == 0) {
+		uint16_t want = (uint16_t)((omso & ~(OMSO_FACTORY_MODE | OMSO_NAND_TREE |
+						     OMSO_MII_OVERRIDE)) | OMSO_RMII_OVERRIDE);
+
+		if (want != omso) {
+			(void)phyWr(REG_OMSO, want);
+		}
+	}
+
+	/* 4) REF_CLK 选择 50MHz 输出（H7 RMII 参考时钟）*/
+	if (phyRd(REG_CTRL2, &ctrl2) == 0 && !(ctrl2 & CTRL2_REF_CLK_SEL)) {
+		(void)phyWr(REG_CTRL2, (uint16_t)(ctrl2 | CTRL2_REF_CLK_SEL));
+	}
+
+	/* 5) 使能并重启自协商 */
+	if (phyRd(REG_BMCR, &bmcr) == 0) {
+		(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BMCR_RESET) |
+						 BMCR_ANENABLE | BMCR_ANRESTART));
+	}
+
+	bspEthPhyDump("after");
+	return 0;
+}
+
+/* POST_KERNEL 59：早于 ETH MAC 的 60，且不受 mdio 子节点依赖约束 */
+SYS_INIT(bspEthPhyFixup, POST_KERNEL, 59);

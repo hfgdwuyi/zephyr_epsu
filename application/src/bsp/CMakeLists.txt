@@ -3,6 +3,7 @@ target_sources(app PRIVATE
     bsp_aout.c
     bsp_board.c
     bsp_dio.c
+    bsp_eth_phy.c
     bsp_led.c
     bsp_pwm.c
     bsp_wtdg.c

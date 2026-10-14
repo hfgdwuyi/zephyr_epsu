@@ -181,12 +181,11 @@
 	pinctrl-names = "default";
 
 	eth_phy: ethernet-phy@0 {
-		/* 用 Zephyr 的 KSZ8081 专用驱动：它会清 OMSO 的 factory-mode/NAND-tree，
-		 * 并按 interface-type 设置 CTRL2.REF_CLK_SEL。
-		 * 本板需要 PHY 在 REF_CLK 引脚输出 50MHz 给 H7 的 PA1（RMII 参考时钟），
-		 * 因此用 "rmii"（该值会置位 REF_CLK_SEL）；若实测仍无输出可改 "rmii-25MHz"。*/
-		compatible = "microchip,ksz8081";
-		microchip,interface-type = "rmii";
+		/* 用通用 PHY 驱动：KSZ8081 专用驱动遇到 OMSO factory-mode 会直接
+		 * -ETIMEDOUT 退出（导致 PHY 设备 not ready、eth 驱动不挂链路回调），
+		 * 改由 bsp_eth_phy.c 在 MDIO(50) 之后、ETH MAC(60) 之前用 MDIO
+		 * 清 factory mode 并选好 REF_CLK 50MHz 输出。*/
+		compatible = "ethernet-phy";
 		reg = <0x00>;
 	};
 };
