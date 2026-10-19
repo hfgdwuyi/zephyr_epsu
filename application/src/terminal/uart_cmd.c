@@ -34,13 +34,6 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/can.h>
-#include <zephyr/net/net_if.h>
-#include <zephyr/net/net_ip.h>
-#include <zephyr/net/phy.h>
-#include "bsp_eth_phy.h"
-#include "tps25762.h"
-#include <stm32h7xx.h>
-#include <stm32h7xx_ll_gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
@@ -78,9 +71,6 @@
  * the ISR, tail read by the thread; a full buffer drops new bytes. */
 
 static uint8_t  rx_buf[RX_BUF_SIZE];
-static volatile uint32_t rx_bytes;   /* 收到的字节总数（诊断串口输入）*/
-static volatile uint32_t rx_lines;   /* 已执行的行数 */
-static volatile uint32_t rx_errs;    /* UART 错误(ORE 等)次数 */
 static volatile uint16_t rx_head;
 static volatile uint16_t rx_tail;
 
@@ -116,7 +106,6 @@ static void uartRxIsr(const struct device *dev, void *user_data)
 	uint8_t c;
 	while (uart_fifo_read(dev, &c, 1) == 1) {
 		uint16_t next = (uint16_t)((rx_head + 1U) % RX_BUF_SIZE);
-		rx_bytes++;
 		if (next != rx_tail) {
 			rx_buf[rx_head] = c;
 			rx_head = next;
@@ -145,7 +134,7 @@ static void uartCmdInit(void)
 
 	/* Send the version banner over the command channel. */
 	uartTxStr("\r\n===== CiosZhong PSU =====\r\n");
-	uartTxStr("  App  v" CONFIG_CIOS_ZHONG_FW_VERSION "  (build " __DATE__ " " __TIME__ ")\r\n");
+	uartTxStr("  App  v" CONFIG_CIOS_ZHONG_FW_VERSION "\r\n");
 	uartTxStr("  Boot v" CONFIG_CIOS_ZHONG_BOOT_VERSION " (MCUboot)\r\n");
 	uartTxStr("PSU CMD: ready (help for commands)\r\n");
 }
@@ -171,20 +160,7 @@ static void cmdHelp(void)
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
-		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
-		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
-		  "  nettest                 - send one UDP to Mac (ARP trigger) for tcpdump\r\n"
-		  "  ethpin <1|0|af>         - drive ETH_TX_EN(PG11) as GPIO for meter test\r\n"
-		  "  ethloop                 - run PHY internal loopback self-test\r\n"
-		    "  ethmmc                  - send broadcast UDP, check MAC MMC tx counters\r\n"
-		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n"
-		  "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
-		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
-		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
-		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n"
-		  "  ethdata <0|1>           - force RMII TX (TX_EN high, TXD0/1 1Hz) to test PHY data path\r\n"
-		  "  macloop                 - MAC internal loopback self-test (bypasses PHY)\r\n"
-		  "  tps                     - TPS25762 (Type-C PD): I2C addr + VBUS/VIN/DCDC1 telemetry\r\n");
+		  "  can [loopback|normal]   - CANopen status / switch bus mode\r\n");
 }
 
 static void cmdInfo(void)
@@ -413,147 +389,6 @@ static void cmdGetDin(void)
 /* can — CANopen 节点状态、总线健康与心跳自证。
  * 回环模式（can loopback）下 rxhb 计数增长即证明
  * 节点确实在发送 boot-up/心跳帧。 */
-/* ethpin — 把 ETH_TX_EN(PG11) 当普通 GPIO 驱动，用万用表判定
- * "MCU 引脚/焊接" 与 "PG11↔PHY TX_EN 连线" 哪一侧有问题。
- *   ethpin 1  → 推挽输出高（应量到 ≈3.3V）
- *   ethpin 0  → 推挽输出低（应量到 ≈0V）
- *   ethpin af → 恢复 AF11（交还以太网；否则重启也能恢复）
- * 注意：切入 GPIO 后以太网会失效，直到 af/重启。*/
-static void ethPinReport(void)
-{
-	uint32_t moder = GPIOG->MODER;
-	uint32_t odr = GPIOG->ODR;
-	uint32_t idr = GPIOG->IDR;
-	uint32_t afr1 = GPIOG->AFR[1];
-	unsigned int mode11 = (unsigned int)((moder >> 22) & 0x3u);
-	unsigned int odr11 = (unsigned int)((odr >> 11) & 1u);
-	unsigned int idr11 = (unsigned int)((idr >> 11) & 1u);
-	char buf[240];
-
-	snprintk(buf, sizeof(buf),
-		 "GPIOG: MODER11=%u(1=out,2=AF) ODR11=%u IDR11=%u AFRH11=%u%s\r\n"
-		 "       MODER=0x%08X ODR=0x%08X IDR=0x%08X AFR[1]=0x%08X\r\n",
-		 mode11, odr11, idr11, (unsigned int)((afr1 >> 12) & 0xFu),
-		 (mode11 == 1u && idr11 != odr11) ?
-			"  <- IDR!=ODR：引脚被外部拉偏/短路（硬件问题）" : "",
-		 (unsigned int)moder, (unsigned int)odr, (unsigned int)idr,
-		 (unsigned int)afr1);
-	uartTxStr(buf);
-}
-
-static void cmdEthPin(const char *args)
-{
-	if (args != NULL && strstr(args, "af") != NULL) {
-		LL_GPIO_SetPinMode(GPIOG, LL_GPIO_PIN_11, LL_GPIO_MODE_ALTERNATE);
-		LL_GPIO_SetAFPin_8_15(GPIOG, LL_GPIO_PIN_11, LL_GPIO_AF_11);
-		uartTxStr("OK PG11 -> AF11 (Ethernet TX_EN)\r\n");
-		ethPinReport();
-		return;
-	}
-
-	LL_GPIO_SetPinMode(GPIOG, LL_GPIO_PIN_11, LL_GPIO_MODE_OUTPUT);
-	LL_GPIO_SetPinOutputType(GPIOG, LL_GPIO_PIN_11, LL_GPIO_OUTPUT_PUSHPULL);
-	LL_GPIO_SetPinSpeed(GPIOG, LL_GPIO_PIN_11, LL_GPIO_SPEED_FREQ_LOW);
-	LL_GPIO_SetPinPull(GPIOG, LL_GPIO_PIN_11, LL_GPIO_PULL_NO);
-
-	if (args != NULL && strstr(args, "0") != NULL) {
-		LL_GPIO_ResetOutputPin(GPIOG, LL_GPIO_PIN_11);
-		uartTxStr("OK PG11 -> GPIO output LOW (expect ~0V)\r\n");
-	} else {
-		LL_GPIO_SetOutputPin(GPIOG, LL_GPIO_PIN_11);
-		uartTxStr("OK PG11 -> GPIO output HIGH (expect ~3.3V)\r\n");
-	}
-	ethPinReport();
-}
-
-/* netinfo — 以太网/MAC 状态与关键寄存器（定位 HAL_ETH_Init 失败用）*/
-static void cmdNetInfo(void)
-{
-	char buf[320];
-	char ip[NET_IPV4_ADDR_LEN] = "-";
-	struct net_if *iface = net_if_get_default();
-	const struct device *mac = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(mac));
-	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
-	struct net_in_addr *ifaddr;
-
-	if (iface != NULL) {
-		ifaddr = net_if_ipv4_get_global_addr(iface, NET_ADDR_ANY_STATE);
-		if (ifaddr != NULL) {
-			snprintk(ip, sizeof(ip), "%u.%u.%u.%u",
-				 ifaddr->s4_addr[0], ifaddr->s4_addr[1],
-				 ifaddr->s4_addr[2], ifaddr->s4_addr[3]);
-		}
-	}
-
-	{
-		/* KSZ8081 关键寄存器：0x16=OMSO(strap 覆盖, bit15=factory mode),
-		 * 0x1F=CTRL2(bit7=REF_CLK_SEL), 0x01=BMSR(链路/自协商) */
-		const struct device *phy = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(eth_phy));
-		uint32_t omso = 0, ctrl2 = 0, bmsr = 0, anlpar = 0;
-
-		if (phy != NULL && device_is_ready(phy)) {
-			(void)phy_read(phy, 0x16, &omso);
-			(void)phy_read(phy, 0x1F, &ctrl2);
-			(void)phy_read(phy, 0x01, &bmsr);
-			(void)phy_read(phy, 0x05, &anlpar);
-			/* ---- SYSCFG EPIS：ETH 接口选择（RMII 必须为 4）---- */
-	printk("SYSCFG: PMCR=0x%08X EPIS_SEL=%u (RMII=4) %s\r\n",
-	       (unsigned int)SYSCFG->PMCR, (unsigned int)((SYSCFG->PMCR >> 21) & 7u),
-	       (((SYSCFG->PMCR >> 21) & 7u) == 4u) ? "OK" : "<- 不是 RMII！");
-
-	/* ---- ETH DMA 通道 + TX 描述符（诊断“发送不出去”）---- */
-	{
-		ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
-
-		printk("DMA: DMACTCR=0x%08X(ST=%u) DMACRCR=0x%08X(ST=%u) DMACSR=0x%08X\r\n",
-		       (unsigned int)eth->DMACTCR, (unsigned int)(eth->DMACTCR & 1u),
-		       (unsigned int)eth->DMACRCR, (unsigned int)(eth->DMACRCR & 1u),
-		       (unsigned int)eth->DMACSR);
-		printk("DMA: TXDLAR=0x%08X TXDTPR=0x%08X CATDR=0x%08X ISR=0x%08X\r\n",
-		       (unsigned int)eth->DMACTDLAR, (unsigned int)eth->DMACTDTPR,
-		       (unsigned int)eth->DMACCATDR, (unsigned int)eth->DMAISR);
-		if (eth->DMACTDLAR != 0u) {
-			volatile uint32_t *d = (volatile uint32_t *)eth->DMACTDLAR;
-
-			printk("DMA: TXDESC0=%08X %08X %08X %08X (OWN=%u)\r\n",
-			       (unsigned int)d[0], (unsigned int)d[1],
-			       (unsigned int)d[2], (unsigned int)d[3],
-			       (unsigned int)((d[0] >> 31) & 1u));
-		}
-	}
-
-	printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
-			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
-			printk("     BMSR=0x%04X link=%u aneg_done=%u  ANLPAR=0x%04X %s\r\n",
-			       bmsr, (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, anlpar,
-			       (anlpar == 0) ? "(无对端)" : "(对端有应答)");
-		} else {
-			printk("PHY: device not ready\r\n");
-		}
-	}
-
-	snprintk(buf, sizeof(buf),
-		 "--- Ethernet ---\r\n"
-		 "mac=%s  iface=%s  carrier=%s  mtu=%u\r\n"
-		 "ipv4=%s\r\n"
-		 "RCC_AHB1ENR=0x%08X  (ETH1MAC=%u ETH1TX=%u ETH1RX=%u)\r\n"
-		 "DMAMR=0x%08X (SWR=%u)  MACMDIOAR=0x%08X  MACPFR=0x%08X\r\n",
-		 (mac != NULL && device_is_ready(mac)) ? "ready" : "not-ready",
-		 (iface != NULL) ? (net_if_is_up(iface) ? "up" : "down") : "none",
-		 (iface != NULL) ? (net_if_is_carrier_ok(iface) ? "link-ok" : "no-link") : "-",
-		 (iface != NULL) ? net_if_get_mtu(iface) : 0,
-		 ip,
-		 (unsigned)RCC->AHB1ENR,
-		 (unsigned)((RCC->AHB1ENR >> 15) & 1u),
-		 (unsigned)((RCC->AHB1ENR >> 16) & 1u),
-		 (unsigned)((RCC->AHB1ENR >> 17) & 1u),
-		 (unsigned)eth->DMAMR,
-		 (unsigned)((eth->DMAMR & ETH_DMAMR_SWR) ? 1u : 0u),
-		 (unsigned)eth->MACMDIOAR,
-		 (unsigned)eth->MACPFR);
-	uartTxStr(buf);
-}
-
 static void cmdCan(const char *args)
 {
 	/* CANopen 节点状态在总线上的取值（co_type.h NODE_STATE_T）：
@@ -571,69 +406,37 @@ static void cmdCan(const char *args)
 	char buf[256];
 	enum can_state state = CAN_STATE_ERROR_ACTIVE;
 	struct can_bus_err_cnt err = { 0, 0 };
-	const struct device *can = canopenGetDevice();
+	const struct device *can = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
 	const uint8_t nmt = canopenNmtState;
 	const char *nmtTxt = (nmt < ARRAY_SIZE(nmtName) && nmtName[nmt] != NULL)
 			     ? nmtName[nmt] : "UNKNOWN";
 
-	/* can bus1|bus2 —— 运行时切换 CAN 通道；can loopback|normal —— 切换控制器模式 */
+	/* can loopback / can normal —— 运行时切换控制器模式（台架自检用） */
 	if (args != NULL) {
-		if (strstr(args, "bus1") != NULL) {
-			uartTxStr(canopenSetBus(1) == 0 ? "OK CAN channel = 1 (FDCAN1 PH13/PH14)\r\n"
-						       : "ERR switch to FDCAN1 failed\r\n");
-			return;
-		}
-		if (strstr(args, "bus2") != NULL) {
-			uartTxStr(canopenSetBus(2) == 0 ? "OK CAN channel = 2 (FDCAN2 PB13/PB5)\r\n"
-						       : "ERR switch to FDCAN2 failed\r\n");
-			return;
-		}
-		if (strncmp(args, "baud", 4) == 0) {
-			unsigned long v = strtoul(args + 4, NULL, 10);
-
-			if (v == 0 || canopenSetBitrate((uint32_t)v) != 0) {
-				snprintk(buf, sizeof(buf), "ERR set baud %lu failed\r\n", v);
-				uartTxStr(buf);
-			} else {
-				snprintk(buf, sizeof(buf), "OK CAN baudrate = %lu\r\n", v);
-				uartTxStr(buf);
-			}
-			return;
-		}
-		if (strstr(args, "listen") != NULL) {
-			(void)canopenSetMode(CANOPEN_MODE_LISTEN);
-			uartTxStr("OK CAN mode = listen-only (no TX/ACK)\r\n");
-			return;
-		}
 		if (strstr(args, "loopback") != NULL) {
-			(void)canopenSetMode(CANOPEN_MODE_LOOPBACK);
+			canopenSetLoopback(true);
 			uartTxStr("OK CAN mode = loopback (internal)\r\n");
 			return;
 		}
 		if (strstr(args, "normal") != NULL) {
-			(void)canopenSetMode(CANOPEN_MODE_NORMAL);
+			canopenSetLoopback(false);
 			uartTxStr("OK CAN mode = normal\r\n");
 			return;
 		}
 	}
 
-	if (can != NULL && device_is_ready(can)) {
+	if (device_is_ready(can)) {
 		(void)can_get_state(can, &state, &err);
 	}
 
 	snprintk(buf, sizeof(buf),
 		 "--- CANopen ---\r\n"
-		 "node=%u  bitrate=%u  mode=%s  chan=%u(FDCAN%u)  pins rx=%u tx=%u\r\n"
+		 "node=%u  bitrate=500000  mode=%s\r\n"
 		 "nmt=%s (raw=%u)\r\n"
-		 "state=%s  txerr=%u  rxerr=%u\r\n"
-		 "hb=1000ms  txreq=%u  txdone=%u  txfail=%u  txrej=%u  rxframes=%u  rxhb=%u\r\n",
+		 "bus=%s  txerr=%u  rxerr=%u\r\n"
+		 "hb=1000ms  txreq=%u  txdone=%u  txfail=%u  txrej=%u  rxhb=%u\r\n",
 		 (unsigned)CONFIG_CIOS_ZHONG_CANOPEN_NODE_ID,
-		 (unsigned)canopenGetBitrate(),
-		 (canopenGetMode() == CANOPEN_MODE_LOOPBACK) ? "loopback"
-			: (canopenGetMode() == CANOPEN_MODE_LISTEN) ? "listen" : "normal",
-		 canopenGetBus(), canopenGetBus(),
-		 (unsigned)(canopenGetPinLevels() & 1u),
-		 (unsigned)((canopenGetPinLevels() >> 1) & 1u),
+		 canopenGetLoopback() ? "loopback" : "normal",
 		 nmtTxt, (unsigned)nmt,
 		 ((unsigned)state < ARRAY_SIZE(busName)) ? busName[state] : "?",
 		 (unsigned)err.tx_err_cnt, (unsigned)err.rx_err_cnt,
@@ -641,7 +444,6 @@ static void cmdCan(const char *args)
 		 (unsigned)canopenGetTxDone(),
 		 (unsigned)canopenGetTxFail(),
 		 (unsigned)canopenGetTxReject(),
-		 (unsigned)canopenGetRxFrames(),
 		 (unsigned)canopenGetHeartbeatRxCount());
 	uartTxStr(buf);
 }
@@ -1156,37 +958,8 @@ static bool dfuHandle(const char *cmd, const char *args)
 	return true;
 }
 
-/* 命令解析容错：去掉首尾空白（含制表符），命令名统一转小写后比较，
- * 避免终端多带空格/大写导致 "ERR unknown command"。*/
-static void uartCmdNormalize(char *cmdline)
-{
-	char *p = cmdline;
-
-	while (*p == ' ' || *p == '\t') {
-		p++;
-	}
-	if (p != cmdline) {
-		memmove(cmdline, p, strlen(p) + 1U);
-	}
-
-	for (char *q = cmdline; *q != '\0' && *q != ' ' && *q != '\t'; q++) {
-		if (*q >= 'A' && *q <= 'Z') {
-			*q = (char)(*q - 'A' + 'a');
-		}
-	}
-
-	size_t n = strlen(cmdline);
-
-	while (n > 0U && (cmdline[n - 1U] == ' ' || cmdline[n - 1U] == '\t' ||
-			  cmdline[n - 1U] == '\r')) {
-		cmdline[--n] = '\0';
-	}
-}
-
 static void uartCmdExecute(char *cmdline)
 {
-	uartCmdNormalize(cmdline);
-
 	char *save = NULL;
 	char *cmd = strtok_r(cmdline, " \t", &save);
 	char *args;
@@ -1229,58 +1002,6 @@ static void uartCmdExecute(char *cmdline)
 		cmdGetDin();
 	} else if (strcmp(cmd, "temp") == 0) {
 		cmdTemp();
-	} else if (strcmp(cmd, "netinfo") == 0) {
-		if (!BSP_ETH_ENABLED) {
-			printk("ETH: 本阶段未启用以太网（DTS 中 &mac disabled）\r\n");
-		} else {
-			cmdNetInfo();
-		}
-	} else if (strcmp(cmd, "ethpin") == 0) {
-		if (!BSP_ETH_ENABLED) {
-			printk("ETH: 本阶段未启用以太网（DTS 中 &mac disabled）\r\n");
-		} else {
-			cmdEthPin(args);
-		}
-	} else if (strcmp(cmd, "ethtoggle") == 0) {
-		/* ethtoggle 0|1|2|off —— 让 MCU 的 ETH TX 引脚输出慢方波，
-		 * 便于在 PHY 一侧（MCU 为 BGA 探不到）用万用表验证通断 */
-		if (args == NULL || strstr(args, "off") != NULL) {
-			bspEthTxToggle(0xFF);
-		} else {
-			bspEthTxToggle((uint8_t)(args[0] - '0'));
-		}
-	} else if (strcmp(cmd, "ethmmc") == 0) {
-		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
-		bspEthMmcTxTest();
-		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
-	} else if (strcmp(cmd, "tps") == 0) {
-		tps25762Dump();
-	} else if (strcmp(cmd, "macloop") == 0) {
-		bspEthMacLoopbackSelfTest();
-	} else if (strcmp(cmd, "ethdata") == 0) {
-		/* ethdata 1|0 —— 强行驱动发送总线，用对端链路判断 PHY 数据通路 */
-		bspEthTxDriveData((args != NULL && args[0] == '1') ? 1u : 0u);
-	} else if (strcmp(cmd, "phystrap") == 0) {
-		/* 软复位 PHY 回 strap 默认、不写任何寄存器（reboot 恢复）*/
-		bspEthPhyToStrapDefault();
-	} else if (strcmp(cmd, "refclk") == 0) {
-		/* refclk 1|0 —— 临时切换 REF_CLK 方向（诊断：量 REF_CLK 有无 100MHz 输出）*/
-		bspEthRefClkOut((args != NULL && args[0] == '1') ? 1u : 0u);
-	} else if (strcmp(cmd, "phydump") == 0) {
-		bspEthPhyDumpAll();
-	} else if (strcmp(cmd, "eth10m") == 0) {
-		bspEthForce10M();
-		uartTxStr("OK force 10BASE-T (eth100m or reboot to restore)\r\n");
-	} else if (strcmp(cmd, "eth100m") == 0) {
-		bspEthForce100M();
-		uartTxStr("OK restore 10/100 autoneg\r\n");
-	} else if (strcmp(cmd, "ethloop") == 0) {
-		/* 立刻跑一次 PHY 内部环回自测：验证 MCU<->PHY 的 RMII 连线 */
-		bspEthPhyLoopbackTestStart();
-		uartTxStr("OK PHY loopback self-test started (see ETH-LOOP-RESULT)\r\n");
-	} else if (strcmp(cmd, "nettest") == 0) {
-		/* 立刻发一个 UDP 给 Mac（触发 ARP 广播），便于与 Mac 侧 tcpdump 对齐 */
-		(void)bspEthLinkTestOnce();
 	} else if (strcmp(cmd, "can") == 0) {
 		cmdCan(args);
 	} else if (strcmp(cmd, "ain") == 0) {
@@ -1305,45 +1026,12 @@ static int uartRxGetByte(void)
 	return (int)c;
 }
 
-void uartCmdGetStats(uint32_t *bytes, uint32_t *lines)
-{
-	if (bytes != NULL) {
-		*bytes = rx_bytes;
-	}
-	if (lines != NULL) {
-		*lines = rx_lines;
-	}
-}
-
-uint32_t uartCmdGetErrors(void)
-{
-	return rx_errs;
-}
-
-/* 防御性恢复：以太网中断等会延迟 USART 中断，115200 下每字节仅 ~87us，
- * 一旦过载(ORE)部分驱动会关掉 RX 中断 → 控制台从此"哑掉"。这里每 10ms
- * 读一次错误标志（读操作即清 ORE）并幂等重挂 RX 中断。*/
-static void uartCmdRecover(void)
-{
-	int err = uart_err_check(UART_CMD_DEV);
-
-	if (err != 0) {
-		rx_errs++;
-	}
-	uart_irq_rx_enable(UART_CMD_DEV);
-}
-
 void uartCmdPoll(void)
 {
-	static uint32_t lastBytes, lastLines, lastErrs;
-	static int64_t lastPrint;
-
 	uartCmdInit();
 	if (!uart_ready) {
 		return;
 	}
-
-	uartCmdRecover();
 
 	/* Assemble a line: \n or \r ends it (\r\n counts as one) */
 	for (;;) {
@@ -1351,11 +1039,11 @@ void uartCmdPoll(void)
 		if (c < 0) {
 			break;
 		}
-		if (c == '\r' || c == '\n') {
-			/* CR / LF / CRLF 都算一行结束：
-			 * 有些终端回车只发 CR，只认 LF 会导致命令永不执行。*/
+		if (c == '\r') {
+			continue;
+		}
+		if (c == '\n') {
 			if (line_len > 0) {
-				rx_lines++;
 				line[line_len] = '\0';
 				uartCmdExecute(line);
 			}
@@ -1366,17 +1054,5 @@ void uartCmdPoll(void)
 			line[line_len++] = (char)c;
 		}
 		/* over-long line: swallow bytes until the end and drop it */
-	}
-
-	/* 串口输入诊断：计数有变化时打印（最多每秒一条），在 scheduler 线程上下文，
-	 * 不依赖网络工作队列，因此能真实反映 RX 是否还在进数据。*/
-	if ((rx_bytes != lastBytes || rx_lines != lastLines || rx_errs != lastErrs) &&
-	    (k_uptime_get() - lastPrint) >= 1000) {
-		lastBytes = rx_bytes;
-		lastLines = rx_lines;
-		lastErrs = rx_errs;
-		lastPrint = k_uptime_get();
-		printk("CMDRX: 收到 %u 字节, 执行 %u 行, 错误 %u\r\n",
-		       (unsigned int)rx_bytes, (unsigned int)rx_lines, (unsigned int)rx_errs);
 	}
 }

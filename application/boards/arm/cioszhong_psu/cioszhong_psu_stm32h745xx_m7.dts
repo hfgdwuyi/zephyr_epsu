@@ -28,7 +28,7 @@
 		zephyr,dtcm = &dtcm;
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
-		zephyr,canbus = &fdcan2;   /* 默认 CAN2(PB13=TX/PB5=RX) —— 产品实际接线；可用 can bus1 切到 CAN1 */
+		zephyr,canbus = &fdcan1;
 	};
 
 	aliases {
@@ -42,12 +42,6 @@
  * once the board is verified. (See git history for the HSE 25 MHz config.)
  */
 &clk_hsi {
-	status = "okay";
-};
-
-/* HSI48: the STM32 RNG kernel clock (RNGSEL defaults to HSI48). Without it
- * the entropy driver spins forever on the RNG DRDY bit during boot. */
-&clk_hsi48 {
 	status = "okay";
 };
 
@@ -71,20 +65,9 @@
 };
 
 /* USART1 on PB14(TX)/PB15(RX) is the product debug/host UART.
- * USART3 is not used on this board (PB10/PB11 are ethernet signals).
- *
- * RX(PB15) 必须开内部上拉：拔掉调试/串口线后该脚会浮空，噪声会持续触发
- * USART 接收中断，把最低优先级的任务（如心跳灯）饿死 —— 本板已实测到该现象。
- * TX(PB14) 的 pinctrl 定义里本来就带 bias-pull-up。*/
-&pinctrl {
-	usart1_rx_pb15_pullup: usart1_rx_pb15_pullup {
-		pinmux = <STM32_PINMUX('B', 15, AF4)>;
-		bias-pull-up;
-	};
-};
-
+ * USART3 is not used on this board (PB10/PB11 are ethernet signals). */
 &usart1 {
-	pinctrl-0 = <&usart1_tx_pb14 &usart1_rx_pb15_pullup>;
+	pinctrl-0 = <&usart1_tx_pb14 &usart1_rx_pb15>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
 	status = "okay";
@@ -112,8 +95,8 @@
 
 /*
  * CAN per product pin_config.xlsx / 实测接线：
- *   CAN2: PB13 (can2_tx) / PB5  (can2_rx)   -> FDCAN2  ← 默认通道(zephyr,canbus)
- *   CAN1: PH13 (can1_tx) / PH14 (can1_rx)   -> FDCAN1  （可用 can bus1 切换）
+ *   CAN2: PB13 (can2_tx) / PB5  (can2_rx)   -> FDCAN2  ← 产品实际使用的这路
+ *   CAN1: PH13 (can1_tx) / PH14 (can1_rx)   -> FDCAN1  ← 当前使用(zephyr,canbus)
  *
  * 注意：本板没有外部晶振（&clk_hse status = disabled），而 H7 的
  * D2CCIP1R.FDCANSEL 复位默认是 HSE → 控制器会拿不到内核时钟、
@@ -157,58 +140,12 @@
 };
 
 &fdcan2 {
-	/* CAN2(PB13=TX/PB5=RX)：本板 CANopen 默认通道（产品实际接线）。
-	 * CAN1 也已接入，可用串口命令 can bus1 运行时切换。*/
-	status = "okay";
+	/* 本板实际接线在 CAN1(PH13/PH14)；CAN2 保留但不启用 */
+	status = "disabled";
 	clocks = <&rcc STM32_CLOCK(APB1_2, 8)>,
 		 <&rcc STM32_SRC_PLL1_Q FDCAN_SEL(1)>;
 	pinctrl-0 = <&fdcan2_rx_pb5 &fdcan2_tx_pb13>;
 	pinctrl-names = "default";
-};
-
-/* ==================== Ethernet (RMII) ====================
- * RMII pins per pin_config.xlsx:
- *   PA1 ref_clk, PA2 mdio, PA7 crs_dv, PB10 rx_er, PC1 mdc,
- *   PC4 rxd0, PC5 rxd1, PG11 tx_en, PG12 txd1, PG13 txd0.
- * PHY: MDIO address 0 (to be confirmed against the schematic). */
-&mac {
-	/* 本阶段不启用 Ethernet（通信问题待硬件定位）。
-	 * 恢复：把下面这行改回 "okay" 即可，其余代码无需改动。*/
-	status = "disabled";
-	pinctrl-0 = <&eth_ref_clk_pa1
-		     &eth_crs_dv_pa7
-		     &eth_rx_er_pb10
-		     &eth_rxd0_pc4
-		     &eth_rxd1_pc5
-		     &eth_tx_en_pg11
-		     &eth_txd0_pg13
-		     &eth_txd1_pg12>;
-	pinctrl-names = "default";
-	phy-connection-type = "rmii";
-	phy-handle = <&eth_phy>;
-};
-
-&mdio {
-	/* 与 &mac 一起关闭：本阶段不启用 Ethernet。*/
-	status = "disabled";
-	pinctrl-0 = <&eth_mdio_pa2 &eth_mdc_pc1>;
-	pinctrl-names = "default";
-
-	eth_phy: ethernet-phy@0 {
-		/* 与 &mac / &mdio 一起关闭，避免 PHY 驱动实例化。*/
-		status = "disabled";
-		/* 用通用 PHY 驱动：KSZ8081 专用驱动遇到 OMSO factory-mode 会直接
-		 * -ETIMEDOUT 退出（导致 PHY 设备 not ready、eth 驱动不挂链路回调），
-		 * 改由 bsp_eth_phy.c 在 MDIO(50) 之后、ETH MAC(60) 之前用 MDIO
-		 * 清 factory mode 并选好 REF_CLK 50MHz 输出。*/
-		compatible = "ethernet-phy";
-		reg = <0x00>;
-	};
-};
-
-/* RNG: provides entropy for sys_rand_get() (IPv6 / MAC randomisation) */
-&rng {
-	status = "okay";
 };
 
 /* ==================== MCUboot dual-slot flash layout ====================

@@ -13,10 +13,6 @@
 #include <zephyr/dfu/mcuboot.h>
 #include <stm32h7xx_ll_rcc.h>
 
-/* Zephyr 网络栈 */
-#include <zephyr/net/net_if.h>
-#include <zephyr/net/net_ip.h>
-
 /* CANopen */
 #define DEF_HW_PART
 #include <cal_conf.h>
@@ -115,44 +111,6 @@ static int canopenInit(void)
 	return 0;
 }
 
-/* ---- Ethernet bring-up（静态 IPv4）----
- *
- * 为什么不用 CONFIG_NET_CONFIG_AUTO_INIT：net_config_init_app() 跑在
- * APPLICATION init 阶段，会同步等待网卡就绪 → 阻塞启动并触发外部看门狗。
- * 这里在 main() 里非阻塞地设地址、拉起网卡，之后板子就能回 ICMP echo（ping）。
- */
-__maybe_unused static void ethBringUp(void)
-{
-	struct net_if *iface = net_if_get_default();
-	struct in_addr addr;
-	struct in_addr mask;
-
-	if (iface == NULL) {
-		printk("ETH: no network interface\n");
-		return;
-	}
-
-	if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_ADDR, &addr) != 0 ||
-	    net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_NETMASK, &mask) != 0) {
-		printk("ETH: bad IPv4 config string\n");
-		return;
-	}
-
-	if (net_if_ipv4_addr_add(iface, &addr, NET_ADDR_MANUAL, 0) == NULL) {
-		printk("ETH: add %s failed\n", CONFIG_NET_CONFIG_MY_IPV4_ADDR);
-	} else {
-		(void)net_if_ipv4_set_netmask_by_addr(iface, &addr, &mask);
-		printk("ETH: ipv4 %s/%s\n", CONFIG_NET_CONFIG_MY_IPV4_ADDR,
-		       CONFIG_NET_CONFIG_MY_IPV4_NETMASK);
-	}
-
-	if (net_if_up(iface) != 0) {
-		printk("ETH: net_if_up failed\n");
-	} else {
-		printk("ETH: iface up\n");
-	}
-}
-
 /* ---- Heartbeat LED thread ---- */
 
 static void heartbeatThreadFn(void *p1, void *p2, void *p3)
@@ -229,11 +187,6 @@ int main(void)
 	canopenInit(); 
 	flushmbxStart();
 
-
-	/* ---- Ethernet ----
-	 * 静态 IPv4 的添加不在这里做：启动早期接口还没 up（曾观察到 net_if_up 失败），
-	 * 且 net_config 的同步等待会被看门狗复位。改由 bsp_eth_phy.c 在链路就绪后
-	 * 非阻塞地 net_if_up() + 添加地址。*/
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();

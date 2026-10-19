@@ -54,51 +54,24 @@ static volatile uint32_t canopenTxAttempts;
 static volatile uint32_t canopenTxDone;
 static volatile uint32_t canopenTxFail;
 static volatile uint32_t canopenTxReject;
-static volatile uint32_t canopenRxFrames;   /* 收到的帧总数（诊断 RX 通路是否通）*/
 
-/* 板级 CAN 活动指示灯：两路都定义，运行时按"当前使用的通道"选择
+/* 板级 CAN 活动指示灯：跟随 zephyr,canbus 选中的控制器
  *   FDCAN1 → PH15 = can1_tx_led / PH12 = can1_rx_led
- *   FDCAN2 → PH11 = can2_tx_led / PH10 = can2_rx_led */
-#if DT_NODE_EXISTS(DT_NODELABEL(can1_tx_led))
-static const struct gpio_dt_spec can1_tx_led = GPIO_DT_SPEC_GET(DT_NODELABEL(can1_tx_led), gpios);
-static const struct gpio_dt_spec can1_rx_led = GPIO_DT_SPEC_GET(DT_NODELABEL(can1_rx_led), gpios);
-#endif
-#if DT_NODE_EXISTS(DT_NODELABEL(can2_tx_led))
-static const struct gpio_dt_spec can2_tx_led = GPIO_DT_SPEC_GET(DT_NODELABEL(can2_tx_led), gpios);
-static const struct gpio_dt_spec can2_rx_led = GPIO_DT_SPEC_GET(DT_NODELABEL(can2_rx_led), gpios);
-#endif
-
-/* 当前使用的 CAN 通道：1 = FDCAN1(PH13/PH14)，2 = FDCAN2(PB13/PB5) */
-static uint8_t canopenActiveBus = 1;
-static int can_rx_filter_id = -1;   /* 当前控制器上的 RX 过滤器 id */
-
-/* 翻转当前通道的活动灯（tx=true 发送 / false 接收）——在 ISR 里调用 */
-static void canLedToggle(bool tx)
-{
-#if DT_NODE_EXISTS(DT_NODELABEL(can1_tx_led)) || DT_NODE_EXISTS(DT_NODELABEL(can2_tx_led))
-	const struct gpio_dt_spec *spec = NULL;
-
-	switch (canopenActiveBus) {
-#if DT_NODE_EXISTS(DT_NODELABEL(can1_tx_led))
-	case 1:
-		spec = tx ? &can1_tx_led : &can1_rx_led;
-		break;
-#endif
-#if DT_NODE_EXISTS(DT_NODELABEL(can2_tx_led))
-	case 2:
-		spec = tx ? &can2_tx_led : &can2_rx_led;
-		break;
-#endif
-	default:
-		break;
-	}
-	if (spec != NULL && gpio_is_ready_dt(spec)) {
-		(void)gpio_pin_toggle_dt(spec);
-	}
+ *   FDCAN2 → PH11 = can2_tx_led / PH10 = can2_rx_led   */
+#if DT_SAME_NODE(DT_CHOSEN(zephyr_canbus), DT_NODELABEL(fdcan1))
+#define CAN_TX_LED_NODE DT_NODELABEL(can1_tx_led)
+#define CAN_RX_LED_NODE DT_NODELABEL(can1_rx_led)
 #else
-	ARG_UNUSED(tx);
+#define CAN_TX_LED_NODE DT_NODELABEL(can2_tx_led)
+#define CAN_RX_LED_NODE DT_NODELABEL(can2_rx_led)
 #endif
-}
+
+#if DT_NODE_EXISTS(CAN_TX_LED_NODE)
+static const struct gpio_dt_spec can_tx_led = GPIO_DT_SPEC_GET(CAN_TX_LED_NODE, gpios);
+#endif
+#if DT_NODE_EXISTS(CAN_RX_LED_NODE)
+static const struct gpio_dt_spec can_rx_led = GPIO_DT_SPEC_GET(CAN_RX_LED_NODE, gpios);
+#endif
 
 uint32_t canopenGetTxAttempts(void)
 {
@@ -118,11 +91,6 @@ uint32_t canopenGetTxFail(void)
 uint32_t canopenGetTxReject(void)
 {
     return canopenTxReject;
-}
-
-uint32_t canopenGetRxFrames(void)
-{
-    return canopenRxFrames;
 }
 
 void canopenSuspend(void)
@@ -155,95 +123,30 @@ bool canopenIsSuspended(void)
 /* 控制器工作模式：默认 NORMAL；无收发器的台架自检可切内部回环
  * （回环下自己发的帧会回到接收路径，便于验证协议栈收发）。*/
 /* 上电默认正常模式；台架自检用运行时命令 can loopback / can normal 切换 */
-static canopenMode_t canMode = CANOPEN_MODE_NORMAL;
+static bool canModeLoopback;
 
 static void canApplyMode(void)
 {
-	switch (canMode) {
-	case CANOPEN_MODE_LOOPBACK:
-		(void)can_set_mode(can_dev, CAN_MODE_LOOPBACK);
-		break;
-	case CANOPEN_MODE_LISTEN:
-		/* 只听：不发送、不应答 ACK，只接收 —— 用来单独验证 RX 通路 */
-		(void)can_set_mode(can_dev, CAN_MODE_LISTENONLY);
-		break;
-	case CANOPEN_MODE_NORMAL:
-	default:
-		(void)can_set_mode(can_dev, CAN_MODE_NORMAL);
-		break;
-	}
+	(void)can_set_mode(can_dev, canModeLoopback ? CAN_MODE_LOOPBACK
+						    : CAN_MODE_NORMAL);
 }
 
-/* 运行时切换模式：必须先停控制器才能改模式（Zephyr CAN API 要求）*/
-int canopenSetMode(canopenMode_t mode)
+/* 运行时切换回环/正常模式：必须先停控制器才能改模式（Zephyr CAN API 要求）*/
+int canopenSetLoopback(bool on)
 {
-	if (canMode == mode) {
+	if (canModeLoopback == on) {
 		return 0;
 	}
-	canopenSuspend();          /* can_stop */
-	canMode = mode;
-	canApplyMode();            /* ← 必须真正写进控制器 */
+	canopenSuspend();          /* can_stop：改模式必须停机 */
+	canModeLoopback = on;
+	canApplyMode();            /* ← 关键：把模式真正写进控制器 */
 	canopenResume();           /* can_start */
 	return 0;
 }
 
-canopenMode_t canopenGetMode(void)
-{
-	return canMode;
-}
-
-/* 运行时改波特率（诊断：扫描对方实际波特率用）。必须先停控制器。*/
-int canopenSetBitrate(uint32_t baud)
-{
-	if (baud == 0) {
-		return -EINVAL;
-	}
-	canopenSuspend();
-	can_baudrate = baud;
-	int ret = can_set_bitrate(can_dev, baud);
-	canopenResume();
-	return ret;
-}
-
-uint32_t canopenGetBitrate(void)
-{
-	return can_baudrate;
-}
-
-int canopenSetLoopback(bool on)
-{
-	return canopenSetMode(on ? CANOPEN_MODE_LOOPBACK : CANOPEN_MODE_NORMAL);
-}
-
 bool canopenGetLoopback(void)
 {
-	return canMode == CANOPEN_MODE_LOOPBACK;
-}
-
-/* 直读当前通道的 RX/TX 引脚电平（AF 复用下 IDR 仍反映引脚实际电平）：
- * 总线空闲（隐性）时应为高；RX 恒低/悬空说明接收侧硬件有问题。
- * 返回 bit0 = RX，bit1 = TX。*/
-unsigned int canopenGetPinLevels(void)
-{
-	uint32_t port;
-	unsigned int rx_pin, tx_pin;
-	unsigned int lv = 0;
-
-	if (canopenActiveBus == 2) {
-		port = GPIOB_BASE;      /* CAN2: PB5 = RX, PB13 = TX */
-		rx_pin = 5; tx_pin = 13;
-	} else {
-		port = GPIOH_BASE;      /* CAN1: PH14 = RX, PH13 = TX */
-		rx_pin = 14; tx_pin = 13;
-	}
-
-	if (((*(volatile uint32_t *)(port + 0x10u)) >> rx_pin) & 1u) {   /* IDR */
-		lv |= 0x1u;
-	}
-	if (((*(volatile uint32_t *)(port + 0x10u)) >> tx_pin) & 1u) {
-		lv |= 0x2u;
-	}
-	return lv;
+	return canModeLoopback;
 }
 
 #ifdef CONFIG_TIME_TEST
@@ -283,9 +186,11 @@ void can_rx_isr_handler(const struct device *dev, struct can_frame *msg, void *a
     ARG_UNUSED(dev);
     ARG_UNUSED(arg);
 
-    canLedToggle(false);
-
-    canopenRxFrames++;
+#if DT_NODE_EXISTS(CAN_RX_LED_NODE)
+    if (gpio_is_ready_dt(&can_rx_led)) {
+	(void)gpio_pin_toggle_dt(&can_rx_led);
+    }
+#endif
 
     /* 诊断：统计本节点自己的 boot-up/心跳帧（0x700 + nodeId）。
      * 回环模式下发送即接收，因此这个计数可直接证明心跳在发。*/
@@ -448,89 +353,6 @@ void can_state_change_isr_handler(const struct device *dev, enum can_state state
 
 */
 /*----------------------------------------------------------------------------*/ 
-/* 把某个控制器设为当前通道：设波特率 + 模式 + 装 RX 过滤器 + 装状态回调。
- * Init_CAN() 与运行时 can bus1|bus2 都走这里，避免两处逻辑分叉。*/
-static u8_t canBindDevice(const struct device *dev)
-{
-	if (dev == NULL || !device_is_ready(dev)) {
-		printk("CAN: device not ready\n");
-		return CO_E_INIT_UNSPEC_ERROR;
-	}
-
-	can_dev = dev;
-
-	(void)can_set_bitrate(can_dev, can_baudrate);
-	canApplyMode();
-
-#ifdef CONFIG_CAN_FULLCAN_SOFT_RTR
-	{
-		struct can_filter filter = {
-			.id = 0,
-			.mask = 0,
-			.flags = 0,
-		};
-		int filter_id = can_add_rx_filter(can_dev, can_rx_isr_handler, NULL, &filter);
-
-		if (filter_id < 0) {
-			printk("CAN: Cannot attach isr handler\n");
-			return CO_E_INIT_UNSPEC_ERROR;
-		}
-		can_rx_filter_id = filter_id;
-	}
-#endif /* CONFIG_CAN_FULLCAN_SOFT_RTR */
-
-	can_set_state_change_callback(can_dev, can_state_change_isr_handler, NULL);
-	return 0;
-}
-
-/* 运行时切换 CAN 通道：1 = FDCAN1(PH13/PH14)，2 = FDCAN2(PB13/PB5)。
- * 先停当前控制器 → 绑定新控制器 → 再启动。*/
-int canopenSetBus(unsigned int bus)
-{
-	const struct device *dev;
-
-	if (bus == 1) {
-		dev = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(fdcan1));
-	} else if (bus == 2) {
-		dev = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(fdcan2));
-	} else {
-		return -EINVAL;
-	}
-
-	if (dev == NULL) {
-		return -ENODEV;
-	}
-	if (dev == can_dev && canopenActiveBus == (uint8_t)bus) {
-		return 0;
-	}
-
-#ifdef CONFIG_CAN_FULLCAN_SOFT_RTR
-	/* 摘掉旧控制器上的 RX 过滤器：否则反复切通道会累积（重复计数/耗尽过滤器槽位）*/
-	if (can_dev != NULL && can_rx_filter_id >= 0) {
-		(void)can_remove_rx_filter(can_dev, can_rx_filter_id);
-		can_rx_filter_id = -1;
-	}
-#endif
-
-	canopenSuspend();                       /* 停当前控制器 */
-	u8_t ret = canBindDevice(dev);          /* 绑定新控制器（处于停止态）*/
-	canopenActiveBus = (uint8_t)bus;
-	canopenResume();                        /* 启动新控制器 */
-
-	return (ret == 0) ? 0 : -EIO;
-}
-
-unsigned int canopenGetBus(void)
-{
-	return canopenActiveBus;
-}
-
-/* 当前使用的 CAN 设备（诊断命令用）*/
-const struct device *canopenGetDevice(void)
-{
-	return can_dev;
-}
-
 u8_t Init_CAN(char *label,	u32_t wBaudRate	CO_COMMA_REDCY_PARA_DECL){
 
 #ifdef CONFIG_DRIVER_TEST
@@ -571,17 +393,9 @@ u8_t Init_CAN(char *label,	u32_t wBaudRate	CO_COMMA_REDCY_PARA_DECL){
 
     
     can_baudrate = wBaudRate;
-
-#if DT_NODE_EXISTS(DT_NODELABEL(fdcan2))
-    canopenActiveBus = (can_dev == DEVICE_DT_GET(DT_NODELABEL(fdcan1))) ? 1 : 2;
-#else
-    canopenActiveBus = 1;
-#endif
-
-    /* 波特率 / 模式 / RX 过滤器 / 状态回调 统一由 canBindDevice 完成 */
-    if (canBindDevice(can_dev) != 0) {
-	return CO_E_INIT_UNSPEC_ERROR;
-    }
+    
+    can_set_bitrate(can_dev, can_baudrate);
+    canApplyMode();
 
 
  #  ifdef CONFIG_CAN_DEBUG_VARS
@@ -620,8 +434,20 @@ u8_t Init_CAN(char *label,	u32_t wBaudRate	CO_COMMA_REDCY_PARA_DECL){
     /* BasicCAN mode                                          */
     /*--------------------------------------------------------*/
     /* disable RX Filter/bypass active - receive all Messages */
+    struct can_filter filter = {
+        .id = 0,
+        .mask = 0,
+        .flags = 0,
+    };
+    int filter_id = can_add_rx_filter(can_dev, can_rx_isr_handler, NULL, &filter);
+    if (filter_id < 0) {
+        printk("CAN: Cannot attach isr handler: %s.\n", label);
+        return CO_E_INIT_UNSPEC_ERROR;
+    }
+
     /*--------------------------------------------------------*/
 #endif /* CONFIG_CAN_FULLCAN_SOFT_RTR */
+    can_set_state_change_callback(can_dev, can_state_change_isr_handler, NULL);
 
      /*--------------------------------------------------------*/
      /* special handling for some services */
@@ -676,20 +502,14 @@ void Start_CAN(CO_REDCY_PARA_DECL){
 
     canApplyMode();
 
-#if DT_NODE_EXISTS(DT_NODELABEL(can1_tx_led))
-    if (gpio_is_ready_dt(&can1_tx_led)) {
-	(void)gpio_pin_configure_dt(&can1_tx_led, GPIO_OUTPUT_INACTIVE);
-    }
-    if (gpio_is_ready_dt(&can1_rx_led)) {
-	(void)gpio_pin_configure_dt(&can1_rx_led, GPIO_OUTPUT_INACTIVE);
+#if DT_NODE_EXISTS(CAN_TX_LED_NODE)
+    if (gpio_is_ready_dt(&can_tx_led)) {
+	(void)gpio_pin_configure_dt(&can_tx_led, GPIO_OUTPUT_INACTIVE);
     }
 #endif
-#if DT_NODE_EXISTS(DT_NODELABEL(can2_tx_led))
-    if (gpio_is_ready_dt(&can2_tx_led)) {
-	(void)gpio_pin_configure_dt(&can2_tx_led, GPIO_OUTPUT_INACTIVE);
-    }
-    if (gpio_is_ready_dt(&can2_rx_led)) {
-	(void)gpio_pin_configure_dt(&can2_rx_led, GPIO_OUTPUT_INACTIVE);
+#if DT_NODE_EXISTS(CAN_RX_LED_NODE)
+    if (gpio_is_ready_dt(&can_rx_led)) {
+	(void)gpio_pin_configure_dt(&can_rx_led, GPIO_OUTPUT_INACTIVE);
     }
 #endif
 
@@ -772,7 +592,11 @@ UNSIGNED8	canLine;
 
     canopenTxAttempts++;
 
-    canLedToggle(true);
+#if DT_NODE_EXISTS(CAN_TX_LED_NODE)
+    if (gpio_is_ready_dt(&can_tx_led)) {
+	(void)gpio_pin_toggle_dt(&can_tx_led);
+    }
+#endif
 
     retval = Insert_TX_Request(pCOB, pMsg CO_COMMA_GLOBVARS_PARA);
 
