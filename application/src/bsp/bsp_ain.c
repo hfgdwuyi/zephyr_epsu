@@ -185,13 +185,13 @@ uint32_t bspAinGetRawValue(uint8_t channel)
 
 /* pdc1..pdc7 电流采样通道表（系数 = V/A × 1e6，单位 µV/A） */
 const bspAinCurCh_t bspAinCurCh[BSP_AIN_CUR_COUNT] = {
-	{ AIN_ADC_PDC1, "pdc1", 100467U },   /* 5.49 × 0.0183 */
-	{ AIN_ADC_PDC2, "pdc2", 201300U },   /* 11   × 0.0183 */
-	{ AIN_ADC_PDC3, "pdc3",  66429U },   /* 3.63 × 0.0183 */
-	{ AIN_ADC_PDC4, "pdc4", 100467U },   /* 5.49 × 0.0183 */
-	{ AIN_ADC_PDC5, "pdc5", 940000U },   /* 0.02 × 47     */
-	{ AIN_ADC_PDC6, "pdc6", 418500U },   /* 15   × 0.0279 */
-	{ AIN_ADC_PDC7, "pdc7", 1311300U },  /* 47   × 0.0279 */
+	{ AIN_ADC_PDC1, "pdc1", 274500U },   /* 实测修正：0.2745 V/A */
+	{ AIN_ADC_PDC2, "pdc2", 457500U },   /* 实测修正：0.4575 V/A */
+	{ AIN_ADC_PDC3, "pdc3",  66429U },   /* 0.066429 V/A（保持）*/
+	{ AIN_ADC_PDC4, "pdc4", 274500U },   /* 实测修正：0.2745 V/A */
+	{ AIN_ADC_PDC5, "pdc5", 940000U },   /* 0.94 V/A（未提供新值，保持）*/
+	{ AIN_ADC_PDC6, "pdc6", 409500U },   /* 实测修正：0.4095 V/A */
+	{ AIN_ADC_PDC7, "pdc7", 409500U },   /* 实测修正：0.4095 V/A */
 };
 
 /* 该 AIN 通道是否是电流采样通道 */
