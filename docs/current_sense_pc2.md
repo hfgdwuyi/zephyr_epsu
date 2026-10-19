@@ -15,8 +15,12 @@
 
 ## 软件实现
 
-- 文件：`application/src/terminal/uart_cmd.c`
-- 命令：**`cur`**（已加入 `help`）
+- **周期日志**：`application/src/scheduler/scheduler.c` 的 `statusWorkFn()`，**每 3 秒**打印一行
+  ```
+  CUR PC2: adc=1234  V=0.994 V  I=9.895 A
+  ```
+- **手动命令**：`cur`（`application/src/terminal/uart_cmd.c`，已加入 `help`）
+- **共用 API**：`bspAinReadCurrent(&raw, &mv, &ma)`（`bsp_ain.c`）—— 公式只维护一处
 - 换算：整数运算，无浮点（Zephyr printk 不带 %f）
   - `0.1mV = raw × 33000 / 4095`（3.3 V 参考、12 bit）
   - `I(mA) = 0.1mV × 0.99535`（即 `raw` 到 mA 的整数换算）

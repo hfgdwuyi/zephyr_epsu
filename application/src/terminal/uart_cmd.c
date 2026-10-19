@@ -485,24 +485,15 @@ static void cmdTemp(void)
  *        => I(A) = V / (5.49 × 0.0183) = V / 0.100467
  * 参考电压按 3.3 V、12 bit（0..4095）换算。
  * 输出：原始 ADC 值 + 采样电压(mV) + 换算电流(A)。*/
-#define CUR_ADC_CH        AIN_ADC_PDC1     /* PC2 —— 电流采样 */
-#define CUR_VREF_MV_X10   33000U           /* 3.3 V，单位 0.1 mV */
-#define CUR_ADC_FULL      4095U
-/* I(mA) = 采样电压(mV) / 0.100467 = (0.1mV 值 / 10) * 9.9535 = 0.1mV 值 * 0.99535 */
-#define CUR_MA_NUM        99535U           /* 0.99535 × 100000 */
-#define CUR_MA_DEN        100000U
-
 static void cmdCur(void)
 {
-	const uint32_t raw = bspAinGetRawValue(CUR_ADC_CH);
-	const uint32_t mv_x10 = (raw * CUR_VREF_MV_X10) / CUR_ADC_FULL;  /* 0.1 mV */
-	const uint32_t ma = (mv_x10 * CUR_MA_NUM) / CUR_MA_DEN;
+	uint32_t raw = 0, mv = 0, ma = 0;
 	char buf[96];
 
+	bspAinReadCurrent(&raw, &mv, &ma);
 	snprintk(buf, sizeof(buf),
 		 "CUR PC2: adc=%u  V=%u.%03u V  I=%u.%03u A\r\n",
-		 (unsigned)raw,
-		 (unsigned)(mv_x10 / 10000U), (unsigned)((mv_x10 / 10U) % 1000U),
+		 (unsigned)raw, (unsigned)(mv / 1000U), (unsigned)(mv % 1000U),
 		 (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
 	uartTxStr(buf);
 }

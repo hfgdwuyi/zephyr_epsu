@@ -181,6 +181,20 @@ uint32_t bspAinGetRawValue(uint8_t channel)
     return ainData[channel];
 }
 
+/* PC2 电流采样换算（整数运算）：
+ *   0.1mV = raw × 33000 / 4095          （3.3 V 参考、12 bit）
+ *   I(mA) = 0.1mV × 0.99535             （= V / 0.100467 V/A）*/
+void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma)
+{
+	const uint32_t r = bspAinGetRawValue(BSP_AIN_CUR_CH);
+	const uint32_t mv_x10 = (r * 33000U) / 4095U;
+	const uint32_t mA = (mv_x10 * 99535U) / 100000U;
+
+	if (raw != NULL) { *raw = r; }
+	if (mv  != NULL) { *mv  = mv_x10 / 10U; }   /* mV */
+	if (ma  != NULL) { *ma  = mA; }
+}
+
 const char *bspAinGetName(uint8_t channel)
 {
     if (channel >= BSP_AIN_NUMBER) {

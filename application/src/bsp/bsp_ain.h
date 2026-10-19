@@ -53,4 +53,12 @@ uint32_t bspAinReadRaw(uint8_t channel);
 
 const char *bspAinGetName(uint8_t channel);
 
+/* ==================== PC2 电流采样 ====================
+ * PC2 = ADC3_INP12（AIN_ADC_PDC1）
+ * 硬件关系： V(采样电压) = I(电流) × 5.49(放大) × 0.0183Ω(分流)
+ *            => I(A) = V / 0.100467
+ * 参考电压 3.3 V、12 bit。输出均为整数：raw(0..4095) / mV / mA。*/
+#define BSP_AIN_CUR_CH   AIN_ADC_PDC1
+void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma);
+
 #endif /* BSP_AIN_H */
