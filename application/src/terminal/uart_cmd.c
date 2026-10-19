@@ -1230,9 +1230,17 @@ static void uartCmdExecute(char *cmdline)
 	} else if (strcmp(cmd, "temp") == 0) {
 		cmdTemp();
 	} else if (strcmp(cmd, "netinfo") == 0) {
-		cmdNetInfo();
+		if (!BSP_ETH_ENABLED) {
+			printk("ETH: 本阶段未启用以太网（DTS 中 &mac disabled）\r\n");
+		} else {
+			cmdNetInfo();
+		}
 	} else if (strcmp(cmd, "ethpin") == 0) {
-		cmdEthPin(args);
+		if (!BSP_ETH_ENABLED) {
+			printk("ETH: 本阶段未启用以太网（DTS 中 &mac disabled）\r\n");
+		} else {
+			cmdEthPin(args);
+		}
 	} else if (strcmp(cmd, "ethtoggle") == 0) {
 		/* ethtoggle 0|1|2|off —— 让 MCU 的 ETH TX 引脚输出慢方波，
 		 * 便于在 PHY 一侧（MCU 为 BGA 探不到）用万用表验证通断 */

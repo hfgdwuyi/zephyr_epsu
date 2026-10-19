@@ -161,7 +161,9 @@
  *   PC4 rxd0, PC5 rxd1, PG11 tx_en, PG12 txd1, PG13 txd0.
  * PHY: MDIO address 0 (to be confirmed against the schematic). */
 &mac {
-	status = "okay";
+	/* 本阶段不启用 Ethernet（通信问题待硬件定位）。
+	 * 恢复：把下面这行改回 "okay" 即可，其余代码无需改动。*/
+	status = "disabled";
 	pinctrl-0 = <&eth_ref_clk_pa1
 		     &eth_crs_dv_pa7
 		     &eth_rx_er_pb10
@@ -176,11 +178,14 @@
 };
 
 &mdio {
-	status = "okay";
+	/* 与 &mac 一起关闭：本阶段不启用 Ethernet。*/
+	status = "disabled";
 	pinctrl-0 = <&eth_mdio_pa2 &eth_mdc_pc1>;
 	pinctrl-names = "default";
 
 	eth_phy: ethernet-phy@0 {
+		/* 与 &mac / &mdio 一起关闭，避免 PHY 驱动实例化。*/
+		status = "disabled";
 		/* 用通用 PHY 驱动：KSZ8081 专用驱动遇到 OMSO factory-mode 会直接
 		 * -ETIMEDOUT 退出（导致 PHY 设备 not ready、eth 驱动不挂链路回调），
 		 * 改由 bsp_eth_phy.c 在 MDIO(50) 之后、ETH MAC(60) 之前用 MDIO

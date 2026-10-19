@@ -11,7 +11,12 @@
  *   CTRL2 : REF_CLK_SEL = 1 → REF_CLK 输出 50MHz
  *
  * 执行时机：SYS_INIT POST_KERNEL 57 —— MDIO 驱动(50) 之后、ETH MAC(60) 之前。*/
+#include <zephyr/devicetree.h>
+
 #ifndef BSP_ETH_PHY_H_
+/* 板级 DTS 里 &mac 是否使能：关闭时所有 ETH 接口退化为桩函数 */
+#define BSP_ETH_ENABLED  (DT_NODE_HAS_STATUS(DT_NODELABEL(mac), okay))
+
 #define BSP_ETH_PHY_H_
 
 /* 打印并修正 KSZ8081 的 strap 覆盖寄存器；返回 0 表示流程走完（不保证硬件一定好）*/

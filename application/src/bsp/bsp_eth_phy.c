@@ -27,6 +27,13 @@
 #include "bsp_wtdg.h"
 #include "uart_cmd.h"
 
+/* 本阶段 &mac 为 disabled：整个文件不参与功能，只提供桩函数 */
+#if BSP_ETH_ENABLED
+
+/* 板级 DTS 里 &mac 是否使能。关闭时保留全部代码与命令，但所有入口直接返回，
+ * 不访问 MAC/PHY 寄存器、不启动链路监视与自动自测。*/
+#define ETH_HW_ENABLED  (DT_NODE_HAS_STATUS(DT_NODELABEL(mac), okay))
+
 #define PHY_ADDR 0x00
 
 #define REG_BMCR   0x00u /* 基本控制：bit15=软复位, bit12=自协商使能, bit9=重启自协商 */
@@ -85,6 +92,10 @@ static int phyWr(uint8_t reg, uint16_t val)
 
 void bspEthPhyDump(const char *tag)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	uint16_t id1 = 0, id2 = 0, bmcr = 0, bmsr = 0, omso = 0, ctrl2 = 0;
 
 	(void)phyRd(REG_PHYID1, &id1);
@@ -176,6 +187,10 @@ static void txPinsSelfTest(void)
 
 int bspEthPhyFixup(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return 0;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	uint16_t id1 = 0, id2 = 0, omso = 0, ctrl2 = 0, bmcr = 0, omsoRst = 0;
 
 	/* STM32H7 的 ETH PHY 接口选择（SYSCFG_PMCR.EPIS_SEL）：本板是 RMII，必须显式设置。
@@ -271,10 +286,16 @@ int bspEthPhyFixup(void)
 }
 
 /* POST_KERNEL 59：早于 ETH MAC 的 60，且不受 mdio 子节点依赖约束 */
+#if ETH_HW_ENABLED
 SYS_INIT(bspEthPhyFixup, POST_KERNEL, 59);
+#endif
 
 int bspEthPhyRefix(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return 0;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	uint16_t omso = 0, ctrl2 = 0;
 	bool changed = false;
 
@@ -316,7 +337,9 @@ int bspEthPhyRefix(void)
 }
 
 /* POST_KERNEL 61：所有设备（含 60 的 eth 与通用 PHY 驱动）初始化之后 */
+#if ETH_HW_ENABLED
 SYS_INIT(bspEthPhyRefix, POST_KERNEL, 61);
+#endif
 
 /* ---- 板子主动链路自测 ----
  * 对 ETH_LINKTEST_PEER 发一个 UDP 包：内核会先发 ARP 请求（广播），
@@ -391,6 +414,10 @@ __maybe_unused static void txWaveStart(void)
  * 暂时失效 —— 这本身也是有用信息。恢复：重启（开机 fixup 会重新修正）。*/
 void bspEthPhyToStrapDefault(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	uint16_t bmcr = 0;
 
 	printk("ETH-STRAP: 软复位 PHY，回到 strap 默认值，之后不写任何寄存器\r\n");
@@ -411,6 +438,10 @@ void bspEthPhyToStrapDefault(void)
  * XI/PA1 并接，则绝不可置 1（会 output-vs-output 对驱，有损坏风险）。*/
 void bspEthRefClkOut(unsigned int enable)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	uint16_t ctrl2 = 0;
 
 	if (phyRd(REG_CTRL2, &ctrl2) != 0) {
@@ -472,6 +503,10 @@ static void txDataHandler(struct k_work *work)
 
 void bspEthTxDriveData(unsigned int enable)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	static const uint8_t pins[3] = { 11, 13, 12 };
 
 	__HAL_RCC_GPIOG_CLK_ENABLE();
@@ -507,6 +542,10 @@ void bspEthTxDriveData(unsigned int enable)
  * 结束后自动关闭环回。*/
 void bspEthMacLoopbackSelfTest(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	static const char payload[] = "macloopback";
 	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
 	struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
@@ -572,6 +611,10 @@ void bspEthMacLoopbackSelfTest(void)
 /* ---- PHY 全寄存器 dump（0x00..0x1F）：与手册逐一对照，排除"某个使能位是关的"---- */
 void bspEthPhyDumpAll(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	printk("ETH-REGS: PHY 寄存器 0x00-0x1F\r\n");
 	for (uint8_t base = 0; base < 0x20; base += 4) {
 		uint16_t v[4];
@@ -630,6 +673,10 @@ static char ethMmcDelta[24] = "?";
 
 void bspEthMmcTxTest(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	static const char payload[] = "ethmmc";
 	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
 	struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
@@ -706,6 +753,10 @@ static void txToggleHandler(struct k_work *work)
 
 void bspEthTxToggle(uint8_t pin)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	if (txToggleIdx >= 0) {
 		uint32_t old = BIT(txTogglePinNo[txToggleIdx]);
 
@@ -772,6 +823,10 @@ static void phyLoopThreadFn(void *a, void *b, void *c)
 
 void bspEthPhyLoopbackTestStart(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	phyLoopbackSelfTestStart();
 }
 
@@ -879,6 +934,10 @@ static uint8_t linkTestCount;
 
 int bspEthLinkTestOnce(void)
 {
+	if (!ETH_HW_ENABLED) {
+		return 0;	/* Ethernet 在本阶段未启用（&mac disabled）*/
+	}
+
 	struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons(9) };
 	int fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	int ret = -1;
@@ -1058,7 +1117,9 @@ static int linkMonStart(void)
 	return 0;
 }
 
+#if ETH_HW_ENABLED
 SYS_INIT(linkMonStart, APPLICATION, 0);
+#endif
 
 /* 链路起来后开始主动自测（carrier ok 才发，避免早期无谓的 ARP 风暴）*/
 static void linkTestKick(struct k_work *work);
@@ -1085,7 +1146,9 @@ static int linkTestKickInit(void)
 	return 0;
 }
 
+#if ETH_HW_ENABLED
 SYS_INIT(linkTestKickInit, APPLICATION, 1);
+#endif
 
 #if ETH_TXPIN_WAVE_ON_BOOT
 static int txWaveInit(void)
@@ -1093,5 +1156,37 @@ static int txWaveInit(void)
 	txWaveStart();
 	return 0;
 }
+#if ETH_HW_ENABLED
 SYS_INIT(txWaveInit, APPLICATION, 2);
 #endif
+#endif
+
+
+#else  /* !BSP_ETH_ENABLED —— Ethernet 本阶段未启用，提供空实现 */
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
+
+#include "bsp_eth_phy.h"
+
+static void ethDisabled(const char *what)
+{
+	printk("ETH: 已禁用（%s），本阶段不启用以太网\n", what);
+}
+
+void bspEthPhyDump(const char *tag) { (void)tag; ethDisabled("phydump"); }
+int  bspEthPhyFixup(void) { return 0; }
+int  bspEthPhyRefix(void) { return 0; }
+void bspEthPhyToStrapDefault(void) { ethDisabled("phystrap"); }
+void bspEthRefClkOut(unsigned int enable) { (void)enable; ethDisabled("refclk"); }
+void bspEthTxDriveData(unsigned int enable) { (void)enable; ethDisabled("ethdata"); }
+void bspEthMacLoopbackSelfTest(void) { ethDisabled("macloop"); }
+void bspEthPhyDumpAll(void) { ethDisabled("phydump all"); }
+void bspEthMmcTxTest(void) { ethDisabled("ethmmc"); }
+void bspEthTxToggle(uint8_t pin) { (void)pin; ethDisabled("ethtoggle"); }
+void bspEthPhyLoopbackTestStart(void) { ethDisabled("ethloop"); }
+int  bspEthLinkTestOnce(void) { return -ENODEV; }
+void bspEthForce10M(void) { ethDisabled("eth10m"); }
+void bspEthForce100M(void) { ethDisabled("eth100m"); }
+
+#endif /* BSP_ETH_ENABLED */
