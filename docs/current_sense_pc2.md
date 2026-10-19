@@ -17,8 +17,9 @@
 
 - **周期日志**：`application/src/scheduler/scheduler.c` 的 `statusWorkFn()`，**每 3 秒**打印一行
   ```
-  CUR PC2: adc=1234  V=0.994 V  I=9.895 A
+  CUR PC2: adc=2  I=0.015 A
   ```
+  （只打印**原始 ADC + 换算电流**，中间电压不打印）
 - **手动命令**：`cur`（`application/src/terminal/uart_cmd.c`，已加入 `help`）
 - **共用 API**：`bspAinReadCurrent(&raw, &mv, &ma)`（`bsp_ain.c`）—— 公式只维护一处
 - 换算：整数运算，无浮点（Zephyr printk 不带 %f）
@@ -26,7 +27,7 @@
   - `I(mA) = 0.1mV × 0.99535`（即 `raw` 到 mA 的整数换算）
 - 输出示例：
   ```
-  CUR PC2: adc=1234  V=0.994 V  I=9.895 A
+  CUR PC2: adc=2  I=0.015 A
   ```
 
 ## 典型点校验

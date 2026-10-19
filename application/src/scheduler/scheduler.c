@@ -159,50 +159,13 @@ static K_WORK_DELAYABLE_DEFINE(wdi_work, wdiWorkFn);
 
 static void statusWorkFn(struct k_work *w)
 {
-	/* PC2 电流采样：原始 ADC + 采样电压 + 换算电流（V = I×5.49×0.0183）*/
+	/* PC2 电流采样：只打印 原始 ADC + 换算电流
+	 * 硬件关系：V(采样电压) = I × 5.49(放大) × 0.0183Ω(分流) => I = V / 0.100467 */
 	uint32_t raw = 0, mv = 0, ma = 0;
 
 	bspAinReadCurrent(&raw, &mv, &ma);
-	printk("CUR PC2: adc=%u  V=%u.%03u V  I=%u.%03u A\r\n",
-	       (unsigned)raw, (unsigned)(mv / 1000U), (unsigned)(mv % 1000U),
-	       (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
-
-	/* PSU 输出电压 pdc0..pdc7（pdc1=PC2 是电流采样，不在此列）：
-	 * sensor 已按硬件换算好（24V 轨 op-amp ×10；其余 47k:4.7k 分压 ×11），
-	 * sensorGetPhys() 单位 mV。这里同时给出原始 ADC 值，便于现场核对。*/
-	{
-		static const struct {
-			uint8_t     ch;
-			const char *nm;
-		} pdc[] = {
-			{ AIN_ADC_PDC0, "p0" }, { AIN_ADC_PDC2, "p2" },
-			{ AIN_ADC_PDC3, "p3" }, { AIN_ADC_PDC4, "p4" },
-			{ AIN_ADC_PDC5, "p5" }, { AIN_ADC_PDC6, "p6" },
-			{ AIN_ADC_PDC7, "p7" }, { AIN_ADC_PDC0_ALT, "p0a" },
-		};
-		char line_v[160];
-		char line_r[120];
-		int  nv = 0;
-		int  nr = 0;
-
-		for (size_t i = 0; i < ARRAY_SIZE(pdc); i++) {
-			const uint32_t mv_i = (uint32_t)sensorGetPhys(pdc[i].ch);
-
-			if (nv < (int)sizeof(line_v)) {
-				nv += snprintk(line_v + nv, sizeof(line_v) - (size_t)nv,
-					       " %s=%u.%02u", pdc[i].nm,
-					       (unsigned)(mv_i / 1000U),
-					       (unsigned)((mv_i % 1000U) / 10U));
-			}
-			if (nr < (int)sizeof(line_r)) {
-				nr += snprintk(line_r + nr, sizeof(line_r) - (size_t)nr,
-					       " %s=%u", pdc[i].nm,
-					       (unsigned)bspAinGetRawValue(pdc[i].ch));
-			}
-		}
-		printk("PDC V  :%s V\r\n", line_v);
-		printk("PDC raw:%s\r\n", line_r);
-	}
+	printk("CUR PC2: adc=%u  I=%u.%03u A\r\n",
+	       (unsigned)raw, (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
 
 	k_work_schedule(k_work_delayable_from_work(w), K_MSEC(3000));
 }

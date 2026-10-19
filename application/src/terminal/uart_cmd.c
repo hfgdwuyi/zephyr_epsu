@@ -488,13 +488,11 @@ static void cmdTemp(void)
 static void cmdCur(void)
 {
 	uint32_t raw = 0, mv = 0, ma = 0;
-	char buf[96];
+	char buf[64];
 
 	bspAinReadCurrent(&raw, &mv, &ma);
-	snprintk(buf, sizeof(buf),
-		 "CUR PC2: adc=%u  V=%u.%03u V  I=%u.%03u A\r\n",
-		 (unsigned)raw, (unsigned)(mv / 1000U), (unsigned)(mv % 1000U),
-		 (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
+	snprintk(buf, sizeof(buf), "CUR PC2: adc=%u  I=%u.%03u A\r\n",
+		 (unsigned)raw, (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
 	uartTxStr(buf);
 }
 
