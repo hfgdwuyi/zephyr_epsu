@@ -38,6 +38,7 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/phy.h>
 #include "bsp_eth_phy.h"
+#include "tps25762.h"
 #include <stm32h7xx.h>
 #include <stm32h7xx_ll_gpio.h>
 #include <zephyr/drivers/i2c.h>
@@ -182,7 +183,8 @@ static void cmdHelp(void)
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
 		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n"
 		  "  ethdata <0|1>           - force RMII TX (TX_EN high, TXD0/1 1Hz) to test PHY data path\r\n"
-		  "  macloop                 - MAC internal loopback self-test (bypasses PHY)\r\n");
+		  "  macloop                 - MAC internal loopback self-test (bypasses PHY)\r\n"
+		  "  tps                     - TPS25762 (Type-C PD): I2C addr + VBUS/VIN/DCDC1 telemetry\r\n");
 }
 
 static void cmdInfo(void)
@@ -1243,6 +1245,8 @@ static void uartCmdExecute(char *cmdline)
 		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
 		bspEthMmcTxTest();
 		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
+	} else if (strcmp(cmd, "tps") == 0) {
+		tps25762Dump();
 	} else if (strcmp(cmd, "macloop") == 0) {
 		bspEthMacLoopbackSelfTest();
 	} else if (strcmp(cmd, "ethdata") == 0) {
