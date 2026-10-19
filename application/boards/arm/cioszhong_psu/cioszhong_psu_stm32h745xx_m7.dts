@@ -71,9 +71,20 @@
 };
 
 /* USART1 on PB14(TX)/PB15(RX) is the product debug/host UART.
- * USART3 is not used on this board (PB10/PB11 are ethernet signals). */
+ * USART3 is not used on this board (PB10/PB11 are ethernet signals).
+ *
+ * RX(PB15) 必须开内部上拉：拔掉调试/串口线后该脚会浮空，噪声会持续触发
+ * USART 接收中断，把最低优先级的任务（如心跳灯）饿死 —— 本板已实测到该现象。
+ * TX(PB14) 的 pinctrl 定义里本来就带 bias-pull-up。*/
+&pinctrl {
+	usart1_rx_pb15_pullup: usart1_rx_pb15_pullup {
+		pinmux = <STM32_PINMUX('B', 15, AF4)>;
+		bias-pull-up;
+	};
+};
+
 &usart1 {
-	pinctrl-0 = <&usart1_tx_pb14 &usart1_rx_pb15>;
+	pinctrl-0 = <&usart1_tx_pb14 &usart1_rx_pb15_pullup>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
 	status = "okay";
