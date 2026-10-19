@@ -54,16 +54,32 @@ uint32_t bspAinReadRaw(uint8_t channel);
 
 const char *bspAinGetName(uint8_t channel);
 
-/* ==================== PC2 电流采样 ====================
- * PC2 = ADC3_INP12（AIN_ADC_PDC1）
- * 硬件关系： V(采样电压) = I(电流) × 5.49(放大) × 0.0183Ω(分流)
- *            => I(A) = V / 0.100467
- * 参考电压 3.3 V、12 bit。输出均为整数：raw(0..4095) / mV / mA。*/
-#define BSP_AIN_CUR_CH   AIN_ADC_PDC1
-void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma);
+/* ==================== 电流采样通道（pdc1..pdc7）====================
+ * 每路独立的采样系数（V = Iout × 系数）：
+ *   pdc1: 5.49 × 0.0183 = 0.100467 V/A
+ *   pdc2: 11   × 0.0183 = 0.201300 V/A
+ *   pdc3: 3.63 × 0.0183 = 0.066429 V/A
+ *   pdc4: 5.49 × 0.0183 = 0.100467 V/A
+ *   pdc5: 0.02 × 47     = 0.940000 V/A
+ *   pdc6: 15   × 0.0279 = 0.418500 V/A
+ *   pdc7: 47   × 0.0279 = 1.311300 V/A
+ * 注：pdc0 / pdc0_alt 为 24V 电压采样，不在此列。*/
 
-/* 打印全部 ADC 通道（原始 ADC + 换算后的物理量）。
- * PC2 通道打印电流(A)，温度通道打印 °C，市电通道打印 Vrms/Hz，其余打印电压(V)。*/
+typedef struct {
+	uint8_t     ch;        /* AIN 通道索引 */
+	const char *name;      /* pdc1..pdc7 */
+	uint32_t    uv_per_a;  /* 采样系数，单位 µV/A（= V/A × 1e6）*/
+} bspAinCurCh_t;
+
+#define BSP_AIN_CUR_COUNT  7
+extern const bspAinCurCh_t bspAinCurCh[BSP_AIN_CUR_COUNT];
+
+/* 读某路电流：raw = 原始 ADC，ma = 换算电流（mA）*/
+void bspAinReadCurrentCh(uint8_t ch, uint32_t *raw, uint32_t *ma);
+
+/* 打印全部电流通道：raw + 换算电流（含原始 ADC 值）*/
+void bspAinPrintCurrents(bool with_raw);
+
 void bspAinPrintAll(bool with_raw);
 
 #endif /* BSP_AIN_H */

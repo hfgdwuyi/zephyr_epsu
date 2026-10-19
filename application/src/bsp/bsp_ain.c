@@ -183,9 +183,72 @@ uint32_t bspAinGetRawValue(uint8_t channel)
     return ainData[channel];
 }
 
-/* PC2 电流采样换算（整数运算）：
- *   0.1mV = raw × 33000 / 4095          （3.3 V 参考、12 bit）
- *   I(mA) = 0.1mV × 0.99535             （= V / 0.100467 V/A）*/
+/* pdc1..pdc7 电流采样通道表（系数 = V/A × 1e6，单位 µV/A） */
+const bspAinCurCh_t bspAinCurCh[BSP_AIN_CUR_COUNT] = {
+	{ AIN_ADC_PDC1, "pdc1", 100467U },   /* 5.49 × 0.0183 */
+	{ AIN_ADC_PDC2, "pdc2", 201300U },   /* 11   × 0.0183 */
+	{ AIN_ADC_PDC3, "pdc3",  66429U },   /* 3.63 × 0.0183 */
+	{ AIN_ADC_PDC4, "pdc4", 100467U },   /* 5.49 × 0.0183 */
+	{ AIN_ADC_PDC5, "pdc5", 940000U },   /* 0.02 × 47     */
+	{ AIN_ADC_PDC6, "pdc6", 418500U },   /* 15   × 0.0279 */
+	{ AIN_ADC_PDC7, "pdc7", 1311300U },  /* 47   × 0.0279 */
+};
+
+/* 该 AIN 通道是否是电流采样通道 */
+bool bspAinIsCurrentCh(uint8_t ch)
+{
+	for (size_t i = 0; i < BSP_AIN_CUR_COUNT; i++) {
+		if (bspAinCurCh[i].ch == ch) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 电流换算（整数运算，无浮点）：
+ *   mV    = raw × 3300 / 4095                 （3.3V 参考、12bit）
+ *   I(mA) = mV × 1e6 / 系数(µV/A)             （I = V / 系数）*/
+void bspAinReadCurrentCh(uint8_t ch, uint32_t *raw, uint32_t *ma)
+{
+	const bspAinCurCh_t *cf = NULL;
+
+	for (size_t i = 0; i < BSP_AIN_CUR_COUNT; i++) {
+		if (bspAinCurCh[i].ch == ch) {
+			cf = &bspAinCurCh[i];
+			break;
+		}
+	}
+
+	const uint32_t r = bspAinGetRawValue(ch);
+	const uint32_t mv = (r * 3300U) / 4095U;
+	const uint32_t mA = (cf != NULL) ? (mv * 1000000U) / cf->uv_per_a : 0U;
+
+	if (raw != NULL) { *raw = r; }
+	if (ma  != NULL) { *ma  = mA; }
+}
+
+/* 打印全部电流通道：原始 ADC + 换算电流 */
+void bspAinPrintCurrents(bool with_raw)
+{
+	char buf[80];
+
+	for (size_t i = 0; i < BSP_AIN_CUR_COUNT; i++) {
+		uint32_t raw = 0, ma = 0;
+
+		bspAinReadCurrentCh(bspAinCurCh[i].ch, &raw, &ma);
+		if (with_raw) {
+			snprintk(buf, sizeof(buf), "CUR %s: adc=%u  I=%u.%03u A\r\n",
+				 bspAinCurCh[i].name, (unsigned)raw,
+				 (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
+		} else {
+			snprintk(buf, sizeof(buf), "CUR %s: I=%u.%03u A\r\n",
+				 bspAinCurCh[i].name,
+				 (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
+		}
+		printk("%s", buf);
+	}
+}
+
 void bspAinPrintAll(bool with_raw)
 {
 	char buf[96];
@@ -226,11 +289,11 @@ void bspAinPrintAll(bool with_raw)
 					 "AIN[%2u] %-14s   n/a (no AC)%s\r\n",
 					 (unsigned)i, bspAinGetName(i), rawtxt);
 			}
-		} else if (i == BSP_AIN_CUR_CH) {
-			/* PC2：电流采样，V = I×5.49×0.0183 ⇒ I = V/0.100467 */
-			uint32_t r = 0, mv_i = 0, ma = 0;
+		} else if (bspAinIsCurrentCh(i)) {
+			/* pdc1..pdc7：电流采样，每路系数不同（见 bspAinCurCh[]）*/
+			uint32_t r = 0, ma = 0;
 
-			bspAinReadCurrent(&r, &mv_i, &ma);
+			bspAinReadCurrentCh(i, &r, &ma);
 			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %5u.%03u A%s\r\n",
 				 (unsigned)i, bspAinGetName(i),
 				 ma / 1000U, ma % 1000U, rawtxt);
@@ -245,16 +308,6 @@ void bspAinPrintAll(bool with_raw)
 	}
 }
 
-void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma)
-{
-	const uint32_t r = bspAinGetRawValue(BSP_AIN_CUR_CH);
-	const uint32_t mv_x10 = (r * 33000U) / 4095U;
-	const uint32_t mA = (mv_x10 * 99535U) / 100000U;
-
-	if (raw != NULL) { *raw = r; }
-	if (mv  != NULL) { *mv  = mv_x10 / 10U; }   /* mV */
-	if (ma  != NULL) { *ma  = mA; }
-}
 
 const char *bspAinGetName(uint8_t channel)
 {

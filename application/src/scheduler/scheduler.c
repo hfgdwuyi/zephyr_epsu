@@ -159,10 +159,9 @@ static K_WORK_DELAYABLE_DEFINE(wdi_work, wdiWorkFn);
 
 static void statusWorkFn(struct k_work *w)
 {
-	/* 周期打印全部 ADC 通道：原始 ADC + 换算值
-	 * （PC2 = 电流 A；温度 = °C；市电 = Vrms/Hz；其余 = 电压 V）*/
-	printk("--- ADC (all channels) ---\r\n");
-	bspAinPrintAll(true);
+	/* 周期打印 7 路电流采样（pdc1..pdc7）：原始 ADC + 换算电流。
+	 * 每路系数不同，见 bspAinCurCh[]（V = Iout × 系数）。*/
+	bspAinPrintCurrents(true);
 
 	k_work_schedule(k_work_delayable_from_work(w), K_MSEC(3000));
 }

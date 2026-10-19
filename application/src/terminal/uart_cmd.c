@@ -487,13 +487,8 @@ static void cmdTemp(void)
  * 输出：原始 ADC 值 + 采样电压(mV) + 换算电流(A)。*/
 static void cmdCur(void)
 {
-	uint32_t raw = 0, mv = 0, ma = 0;
-	char buf[64];
-
-	bspAinReadCurrent(&raw, &mv, &ma);
-	snprintk(buf, sizeof(buf), "CUR PC2: adc=%u  I=%u.%03u A\r\n",
-		 (unsigned)raw, (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
-	uartTxStr(buf);
+	uartTxStr("--- 电流采样（pdc1..pdc7）---\r\n");
+	bspAinPrintCurrents(true);
 }
 
 /* ---- ain: read all ADC channels ----
