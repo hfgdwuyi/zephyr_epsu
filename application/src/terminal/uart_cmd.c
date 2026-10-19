@@ -157,6 +157,7 @@ static void cmdHelp(void)
 		  "  getpwm                  - read PWM duties\r\n"
 		  "  getdin                  - read DIN bitmap\r\n"
 		  "  ain [raw]               - read all ADC channels (all by default)\r\n"
+		  "  cur                     - PC2 current sense: print raw ADC + voltage + current\r\n"
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
@@ -475,6 +476,34 @@ static void cmdTemp(void)
 	}
 	snprintk(buf, sizeof(buf), "temp=%d.%03d C (raw_ok, errs=%u)\r\n",
 		 (int)whole, (int)frac, (unsigned)tmp75ErrorCount());
+	uartTxStr(buf);
+}
+
+/* ---- cur: PC2 电流采样 ----
+ * PC2 = ADC3_INP12（io-channels 索引 12 / AIN_ADC_PDC1）
+ * 采样电路： V(采样电压) = I(电流) × 5.49(放大) × 0.0183Ω(分流电阻)
+ *        => I(A) = V / (5.49 × 0.0183) = V / 0.100467
+ * 参考电压按 3.3 V、12 bit（0..4095）换算。
+ * 输出：原始 ADC 值 + 采样电压(mV) + 换算电流(A)。*/
+#define CUR_ADC_CH        AIN_ADC_PDC1     /* PC2 —— 电流采样 */
+#define CUR_VREF_MV_X10   33000U           /* 3.3 V，单位 0.1 mV */
+#define CUR_ADC_FULL      4095U
+/* I(mA) = 采样电压(mV) / 0.100467 = (0.1mV 值 / 10) * 9.9535 = 0.1mV 值 * 0.99535 */
+#define CUR_MA_NUM        99535U           /* 0.99535 × 100000 */
+#define CUR_MA_DEN        100000U
+
+static void cmdCur(void)
+{
+	const uint32_t raw = bspAinGetRawValue(CUR_ADC_CH);
+	const uint32_t mv_x10 = (raw * CUR_VREF_MV_X10) / CUR_ADC_FULL;  /* 0.1 mV */
+	const uint32_t ma = (mv_x10 * CUR_MA_NUM) / CUR_MA_DEN;
+	char buf[96];
+
+	snprintk(buf, sizeof(buf),
+		 "CUR PC2: adc=%u  V=%u.%03u V  I=%u.%03u A\r\n",
+		 (unsigned)raw,
+		 (unsigned)(mv_x10 / 10000U), (unsigned)((mv_x10 / 10U) % 1000U),
+		 (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
 	uartTxStr(buf);
 }
 
@@ -1004,6 +1033,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdTemp();
 	} else if (strcmp(cmd, "can") == 0) {
 		cmdCan(args);
+	} else if (strcmp(cmd, "cur") == 0) {
+		cmdCur();
 	} else if (strcmp(cmd, "ain") == 0) {
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
