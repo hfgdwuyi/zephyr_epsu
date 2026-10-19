@@ -181,7 +181,8 @@ static void cmdHelp(void)
 		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
 		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n"
-		  "  ethdata <0|1>           - force RMII TX (TX_EN high, TXD0/1 1Hz) to test PHY data path\r\n");
+		  "  ethdata <0|1>           - force RMII TX (TX_EN high, TXD0/1 1Hz) to test PHY data path\r\n"
+		  "  macloop                 - MAC internal loopback self-test (bypasses PHY)\r\n");
 }
 
 static void cmdInfo(void)
@@ -493,7 +494,33 @@ static void cmdNetInfo(void)
 			(void)phy_read(phy, 0x1F, &ctrl2);
 			(void)phy_read(phy, 0x01, &bmsr);
 			(void)phy_read(phy, 0x05, &anlpar);
-			printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
+			/* ---- SYSCFG EPIS：ETH 接口选择（RMII 必须为 4）---- */
+	printk("SYSCFG: PMCR=0x%08X EPIS_SEL=%u (RMII=4) %s\r\n",
+	       (unsigned int)SYSCFG->PMCR, (unsigned int)((SYSCFG->PMCR >> 21) & 7u),
+	       (((SYSCFG->PMCR >> 21) & 7u) == 4u) ? "OK" : "<- 不是 RMII！");
+
+	/* ---- ETH DMA 通道 + TX 描述符（诊断“发送不出去”）---- */
+	{
+		ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+
+		printk("DMA: DMACTCR=0x%08X(ST=%u) DMACRCR=0x%08X(ST=%u) DMACSR=0x%08X\r\n",
+		       (unsigned int)eth->DMACTCR, (unsigned int)(eth->DMACTCR & 1u),
+		       (unsigned int)eth->DMACRCR, (unsigned int)(eth->DMACRCR & 1u),
+		       (unsigned int)eth->DMACSR);
+		printk("DMA: TXDLAR=0x%08X TXDTPR=0x%08X CATDR=0x%08X ISR=0x%08X\r\n",
+		       (unsigned int)eth->DMACTDLAR, (unsigned int)eth->DMACTDTPR,
+		       (unsigned int)eth->DMACCATDR, (unsigned int)eth->DMAISR);
+		if (eth->DMACTDLAR != 0u) {
+			volatile uint32_t *d = (volatile uint32_t *)eth->DMACTDLAR;
+
+			printk("DMA: TXDESC0=%08X %08X %08X %08X (OWN=%u)\r\n",
+			       (unsigned int)d[0], (unsigned int)d[1],
+			       (unsigned int)d[2], (unsigned int)d[3],
+			       (unsigned int)((d[0] >> 31) & 1u));
+		}
+	}
+
+	printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
 			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
 			printk("     BMSR=0x%04X link=%u aneg_done=%u  ANLPAR=0x%04X %s\r\n",
 			       bmsr, (bmsr >> 2) & 1u, (bmsr >> 5) & 1u, anlpar,
@@ -1216,6 +1243,8 @@ static void uartCmdExecute(char *cmdline)
 		/* 广播发包 + 对比 MAC 的 MMC 发送计数：判断 MAC 是否真的发出帧 */
 		bspEthMmcTxTest();
 		uartTxStr("OK MMC tx test done (see ETHMMC)\r\n");
+	} else if (strcmp(cmd, "macloop") == 0) {
+		bspEthMacLoopbackSelfTest();
 	} else if (strcmp(cmd, "ethdata") == 0) {
 		/* ethdata 1|0 —— 强行驱动发送总线，用对端链路判断 PHY 数据通路 */
 		bspEthTxDriveData((args != NULL && args[0] == '1') ? 1u : 0u);

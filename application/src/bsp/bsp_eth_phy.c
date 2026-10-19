@@ -178,6 +178,18 @@ int bspEthPhyFixup(void)
 {
 	uint16_t id1 = 0, id2 = 0, omso = 0, ctrl2 = 0, bmcr = 0, omsoRst = 0;
 
+	/* STM32H7 的 ETH PHY 接口选择（SYSCFG_PMCR.EPIS_SEL）：本板是 RMII，必须显式设置。
+	 * 依据：HAL 定义 SYSCFG_ETH_MII=0 / SYSCFG_ETH_RMII=EPIS_SEL_2(bit23)；
+	 * 参考工程在初始化前显式 REG_BIT_SET(SYSCFG->PMC,23)；而 Zephyr 驱动与 HAL_Init
+	 * 都不会设置它 => 若停在默认 0(MII)，MAC 会按 MII 时序工作（RMII 板子上收可侥幸、
+	 * 发必然出不去）。这里先打印实际值，再强制设为 RMII。*/
+	printk("ETH-SYSCFG: PMCR=0x%08X EPIS_SEL=%u %s\r\n",
+	       (unsigned int)SYSCFG->PMCR, (unsigned int)((SYSCFG->PMCR >> 21) & 7u),
+	       (((SYSCFG->PMCR >> 21) & 7u) == 4u) ? "(已是 RMII)" : "<- 不是 RMII！");
+	HAL_SYSCFG_ETHInterfaceSelect(SYSCFG_ETH_RMII);
+	printk("ETH-SYSCFG: 已设为 RMII, PMCR=0x%08X EPIS_SEL=%u\r\n",
+	       (unsigned int)SYSCFG->PMCR, (unsigned int)((SYSCFG->PMCR >> 21) & 7u));
+
 	txPinsSelfTest();   /* 自动做一次 ETH TX 引脚自检（开机日志里给结论）*/
 
 	mdioBringUp();
@@ -486,6 +498,75 @@ void bspEthTxDriveData(unsigned int enable)
 	k_work_reschedule(&txDataWork, K_MSEC(500));
 	printk("ETH-TXDATA: TX_EN(PG11)=常高, TXD0(PG13)/TXD1(PG12)=1Hz 方波\r\n");
 	printk("ETH-TXDATA: 请看 **Mac 侧链路**：掉链路=PHY 真在发数据；保持=PHY 忽略数据\r\n");
+}
+
+/* ---- MAC 内部环回自测（MACCR.LM）----
+ * 把 MAC 发出的帧在 MAC 内部回送给自己的接收端，**完全绕开 PHY**：
+ *   能收到自己发的帧 => MAC/DMA/缓冲/描述符发出的数据是好的 => 故障在 PHY
+ *   收不到            => MAC 侧发出数据本身有问题（驱动/DMA/缓冲）
+ * 结束后自动关闭环回。*/
+void bspEthMacLoopbackSelfTest(void)
+{
+	static const char payload[] = "macloopback";
+	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+	struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
+	uint32_t cr0 = eth->MACCR;
+	char rxbuf[64];
+	int fd, n;
+
+	printk("ETH-MACLOOP: 开始 MAC 内部环回自测 (MACCR=0x%08X)\r\n", (unsigned int)cr0);
+
+	/* DWMAC 要求：LM 只能在 MAC 停止（TE/RE=0）时修改，否则写入无效 */
+	eth->MACCR = cr0 & ~(ETH_MACCR_TE | ETH_MACCR_RE);
+	k_msleep(10);
+	eth->MACCR = (cr0 & ~(ETH_MACCR_TE | ETH_MACCR_RE)) | ETH_MACCR_LM;
+	k_msleep(10);
+	eth->MACCR = cr0 | ETH_MACCR_LM;
+	k_msleep(10);
+	printk("ETH-MACLOOP: 环回中 MACCR=0x%08X (LM=%u)\r\n",
+	       (unsigned int)eth->MACCR, (unsigned int)((eth->MACCR & ETH_MACCR_LM) ? 1u : 0u));
+
+	fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (fd < 0) {
+		eth->MACCR = cr0;
+		printk("ETH-MACLOOP: socket 失败 (%d)\r\n", errno);
+		return;
+	}
+	{
+		int on = 1;
+		(void)zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &on, sizeof(on));
+	}
+	(void)zsock_bind(fd, (struct sockaddr *)&bcast, sizeof(bcast));
+	bcast.sin_addr.s4_addr32[0] = 0xFFFFFFFFu;
+
+	n = zsock_sendto(fd, payload, sizeof(payload), 0,
+			 (struct sockaddr *)&bcast, sizeof(bcast));
+	printk("ETH-MACLOOP: sendto=%d\r\n", n);
+
+	{
+		struct zsock_pollfd pfd = { .fd = fd, .events = ZSOCK_POLLIN };
+		int ready = 0;
+
+		for (int i = 0; i < 5 && !ready; i++) {
+			bspWtdgFeed();
+			if (zsock_poll(&pfd, 1, 200) > 0) {
+				ready = 1;
+			}
+		}
+		if (ready) {
+			n = zsock_recv(fd, rxbuf, sizeof(rxbuf), 0);
+			printk("ETH-MACLOOP: 收到自己的帧 %d 字节 %s\r\n", n,
+			       (n == (int)sizeof(payload) && memcmp(rxbuf, payload, sizeof(payload)) == 0) ?
+			       "=> MAC 发出的数据是好的（故障在 PHY）" : "=> 内容不符");
+			printk("ETH-MACLOOP-RESULT: MAC_OK\r\n");
+		} else {
+			printk("ETH-MACLOOP: 未收到自己的帧 => MAC 侧发出数据有问题\r\n");
+			printk("ETH-MACLOOP-RESULT: MAC_FAIL\r\n");
+		}
+	}
+	zsock_close(fd);
+	eth->MACCR = cr0;                     /* 关闭环回，恢复原配置 */
+	printk("ETH-MACLOOP: 已恢复 MACCR=0x%08X\r\n", (unsigned int)eth->MACCR);
 }
 
 /* ---- PHY 全寄存器 dump（0x00..0x1F）：与手册逐一对照，排除"某个使能位是关的"---- */

@@ -38,6 +38,9 @@ void bspEthPhyLoopbackTestStart(void);
 /* 发一批广播 UDP 并对比 MAC 的 MMC 发送计数，判断 MAC 是否真的把帧发了出去 */
 void bspEthMmcTxTest(void);
 
+/* MAC 内部环回自测（绕开 PHY，判断 MAC 发出的数据是否正确）*/
+void bspEthMacLoopbackSelfTest(void);
+
 /* 强行驱动 RMII 发送总线（TX_EN 常高, TXD0/TXD1 1Hz），用对端链路判断 PHY 数据通路 */
 void bspEthTxDriveData(unsigned int enable);
 
