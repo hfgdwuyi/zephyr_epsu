@@ -6,6 +6,7 @@
 #define BSP_AIN_H
 
 /* Standard library */
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Zephyr */
@@ -60,5 +61,9 @@ const char *bspAinGetName(uint8_t channel);
  * 参考电压 3.3 V、12 bit。输出均为整数：raw(0..4095) / mV / mA。*/
 #define BSP_AIN_CUR_CH   AIN_ADC_PDC1
 void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma);
+
+/* 打印全部 ADC 通道（原始 ADC + 换算后的物理量）。
+ * PC2 通道打印电流(A)，温度通道打印 °C，市电通道打印 Vrms/Hz，其余打印电压(V)。*/
+void bspAinPrintAll(bool with_raw);
 
 #endif /* BSP_AIN_H */

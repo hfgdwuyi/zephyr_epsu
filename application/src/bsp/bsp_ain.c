@@ -8,6 +8,8 @@
 
 /* BSP */
 #include "bsp_ain.h"
+#include "ac_meter.h"
+#include "sensor.h"
 
 LOG_MODULE_REGISTER(bsp_ain, LOG_LEVEL_INF);
 
@@ -184,6 +186,65 @@ uint32_t bspAinGetRawValue(uint8_t channel)
 /* PC2 电流采样换算（整数运算）：
  *   0.1mV = raw × 33000 / 4095          （3.3 V 参考、12 bit）
  *   I(mA) = 0.1mV × 0.99535             （= V / 0.100467 V/A）*/
+void bspAinPrintAll(bool with_raw)
+{
+	char buf[96];
+	char rawbuf[24];
+
+	for (uint8_t i = 0; i < BSP_AIN_NUMBER; i++) {
+		const uint32_t raw = bspAinGetRawValue(i);
+		const char *rawtxt = "";
+
+		if (with_raw) {
+			snprintk(rawbuf, sizeof(rawbuf), "  raw=%u", (unsigned)raw);
+			rawtxt = rawbuf;
+		}
+
+		if (i == AIN_ADC_TEMP1 || i == AIN_ADC_TEMP2) {
+			/* 温度通道：缓存里是温度 ×10，不是电压 */
+			int16_t t = (int16_t)sensorGetPhys(i);
+			int16_t frac = t % 10;
+
+			if (frac < 0) {
+				frac = -frac;
+			}
+			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %4d.%d C%s\r\n",
+				 (unsigned)i, bspAinGetName(i), t / 10, frac, rawtxt);
+		} else if (i == AIN_ADC_VIN) {
+			/* 市电通道：RMS 由 ac_meter 计算 */
+			if (acMeterAcPresent()) {
+				uint32_t rms = acMeterGetVinRmsMv();
+
+				snprintk(buf, sizeof(buf),
+					 "AIN[%2u] %-14s %5u.%03u Vrms @ %u.%u Hz%s\r\n",
+					 (unsigned)i, bspAinGetName(i),
+					 rms / 1000U, rms % 1000U,
+					 acMeterGetVinFreq() / 10, acMeterGetVinFreq() % 10,
+					 rawtxt);
+			} else {
+				snprintk(buf, sizeof(buf),
+					 "AIN[%2u] %-14s   n/a (no AC)%s\r\n",
+					 (unsigned)i, bspAinGetName(i), rawtxt);
+			}
+		} else if (i == BSP_AIN_CUR_CH) {
+			/* PC2：电流采样，V = I×5.49×0.0183 ⇒ I = V/0.100467 */
+			uint32_t r = 0, mv_i = 0, ma = 0;
+
+			bspAinReadCurrent(&r, &mv_i, &ma);
+			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %5u.%03u A%s\r\n",
+				 (unsigned)i, bspAinGetName(i),
+				 ma / 1000U, ma % 1000U, rawtxt);
+		} else {
+			const uint32_t mv_i = sensorGetPhys(i);
+
+			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %5u.%03u V%s\r\n",
+				 (unsigned)i, bspAinGetName(i),
+				 mv_i / 1000U, mv_i % 1000U, rawtxt);
+		}
+		printk("%s", buf);
+	}
+}
+
 void bspAinReadCurrent(uint32_t *raw, uint32_t *mv, uint32_t *ma)
 {
 	const uint32_t r = bspAinGetRawValue(BSP_AIN_CUR_CH);

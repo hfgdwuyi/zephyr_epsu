@@ -159,13 +159,10 @@ static K_WORK_DELAYABLE_DEFINE(wdi_work, wdiWorkFn);
 
 static void statusWorkFn(struct k_work *w)
 {
-	/* PC2 电流采样：只打印 原始 ADC + 换算电流
-	 * 硬件关系：V(采样电压) = I × 5.49(放大) × 0.0183Ω(分流) => I = V / 0.100467 */
-	uint32_t raw = 0, mv = 0, ma = 0;
-
-	bspAinReadCurrent(&raw, &mv, &ma);
-	printk("CUR PC2: adc=%u  I=%u.%03u A\r\n",
-	       (unsigned)raw, (unsigned)(ma / 1000U), (unsigned)(ma % 1000U));
+	/* 周期打印全部 ADC 通道：原始 ADC + 换算值
+	 * （PC2 = 电流 A；温度 = °C；市电 = Vrms/Hz；其余 = 电压 V）*/
+	printk("--- ADC (all channels) ---\r\n");
+	bspAinPrintAll(true);
 
 	k_work_schedule(k_work_delayable_from_work(w), K_MSEC(3000));
 }

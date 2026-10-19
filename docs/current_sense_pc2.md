@@ -15,12 +15,17 @@
 
 ## 软件实现
 
-- **周期日志**：`application/src/scheduler/scheduler.c` 的 `statusWorkFn()`，**每 3 秒**打印一行
+- **周期日志**：`application/src/scheduler/scheduler.c` 的 `statusWorkFn()`，**每 3 秒**打印**全部 ADC 通道**
+  （原始 ADC + 换算值，PC2 这一路打印电流，单位 A）：
   ```
-  CUR PC2: adc=2  I=0.015 A
+  --- ADC (all channels) ---
+  AIN[ 0] adc_12v       23.590 V  raw=3021
+  ...
+  AIN[12] adc_pdc1       0.015 A  raw=2
+  ...
   ```
-  （只打印**原始 ADC + 换算电流**，中间电压不打印）
-- **手动命令**：`cur`（`application/src/terminal/uart_cmd.c`，已加入 `help`）
+- **实现位置**：`bspAinPrintAll(bool with_raw)`（`bsp_ain.c`），命令 `ain [raw]` 与周期日志共用
+- **手动命令**：`cur`（单路快速读数）与 `ain [raw]`（全部通道）
 - **共用 API**：`bspAinReadCurrent(&raw, &mv, &ma)`（`bsp_ain.c`）—— 公式只维护一处
 - 换算：整数运算，无浮点（Zephyr printk 不带 %f）
   - `0.1mV = raw × 33000 / 4095`（3.3 V 参考、12 bit）

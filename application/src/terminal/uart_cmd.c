@@ -501,55 +501,10 @@ static void cmdCur(void)
  * "raw" argument also prints the raw ADC codes. */
 static void cmdAin(const char *args)
 {
-	char buf[96];
-	char rawbuf[24];
 	const bool with_raw = (args != NULL) && (strstr(args, "raw") != NULL);
 
 	uartTxStr("--- AIN (all channels) ---\r\n");
-
-	for (uint8_t i = 0; i < BSP_AIN_NUMBER; i++) {
-		const uint32_t raw = bspAinGetRawValue(i);
-		const char *rawtxt;
-
-		if (with_raw) {
-			snprintk(rawbuf, sizeof(rawbuf), "  raw=%u", (unsigned)raw);
-			rawtxt = rawbuf;
-		} else {
-			rawtxt = "";
-		}
-
-		if (i == AIN_ADC_TEMP1 || i == AIN_ADC_TEMP2) {
-			/* temperature channel: cache holds temp x10, not a voltage */
-			int16_t t = (int16_t)sensorGetPhys(i);
-			int16_t frac = t % 10;
-			if (frac < 0) {
-				frac = -frac;
-			}
-			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %4d.%d C%s\r\n",
-				 (unsigned)i, bspAinGetName(i), t / 10, frac, rawtxt);
-		} else if (i == AIN_ADC_VIN) {
-			/* mains AC channel: RMS is computed by ac_meter */
-			if (acMeterAcPresent()) {
-				uint32_t rms = acMeterGetVinRmsMv();
-				snprintk(buf, sizeof(buf),
-					 "AIN[%2u] %-14s %5u.%03u Vrms @ %u.%u Hz%s\r\n",
-					 (unsigned)i, bspAinGetName(i),
-					 rms / 1000U, rms % 1000U,
-					 acMeterGetVinFreq() / 10, acMeterGetVinFreq() % 10,
-					 rawtxt);
-			} else {
-				snprintk(buf, sizeof(buf),
-					 "AIN[%2u] %-14s   n/a (no AC)%s\r\n",
-					 (unsigned)i, bspAinGetName(i), rawtxt);
-			}
-		} else {
-			const uint32_t mv = sensorGetPhys(i);
-			snprintk(buf, sizeof(buf), "AIN[%2u] %-14s %5u.%03u V%s\r\n",
-				 (unsigned)i, bspAinGetName(i),
-				 mv / 1000U, mv % 1000U, rawtxt);
-		}
-		uartTxStr(buf);
-	}
+	bspAinPrintAll(with_raw);
 }
 
 /* ---- I2C bus selector: 1 = I2C1 (TMP75), 3 = I2C3 (TPS25762) ---- */
