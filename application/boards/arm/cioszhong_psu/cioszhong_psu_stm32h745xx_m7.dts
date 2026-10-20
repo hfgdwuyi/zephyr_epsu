@@ -186,3 +186,47 @@
 		};
 	};
 };
+
+
+/* ==================== Ethernet (RMII, KSZ8081) ====================
+ * 从 v0.4.0 集成。PHY: KSZ8081RNB @ mdio addr 0，用通用 ethernet-phy 驱动，
+ * strap/factory-mode/REF_CLK 由 bsp_eth_phy.c 在 MAC 初始化前用 MDIO 直写完成。*/
+&mac {
+	status = "okay";
+	pinctrl-0 = <&eth_ref_clk_pa1
+		     &eth_crs_dv_pa7
+		     &eth_rx_er_pb10
+		     &eth_rxd0_pc4
+		     &eth_rxd1_pc5
+		     &eth_tx_en_pg11
+		     &eth_txd0_pg13
+		     &eth_txd1_pg12>;
+	pinctrl-names = "default";
+	phy-connection-type = "rmii";
+	phy-handle = <&eth_phy>;
+};
+
+&mdio {
+	status = "okay";
+	pinctrl-0 = <&eth_mdio_pa2 &eth_mdc_pc1>;
+	pinctrl-names = "default";
+
+	eth_phy: ethernet-phy@0 {
+		/* 用通用 PHY 驱动：KSZ8081 专用驱动遇到 OMSO factory-mode 会直接
+		 * -ETIMEDOUT 退出（导致 PHY 设备 not ready、eth 驱动不挂链路回调），
+		 * 改由 bsp_eth_phy.c 在 MDIO(50) 之后、ETH MAC(60) 之前用 MDIO
+		 * 清 factory mode 并选好 REF_CLK 50MHz 输出。*/
+		compatible = "ethernet-phy";
+		reg = <0x00>;
+	};
+};
+
+/* HSI48: STM32 RNG 的内核时钟（RNGSEL 默认 HSI48）。缺它时
+ * entropy 驱动会在 RNG DRDY 位上自旋。*/
+&rng {
+	status = "okay";
+};
+
+&clk_hsi48 {
+	status = "okay";
+};

@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <zephyr/device.h>
 
 /*
  * CANopen 节点运行状态 —— 应用层诊断接口。
@@ -32,6 +33,10 @@ uint32_t canopenGetTxDone(void);
 uint32_t canopenGetTxFail(void);
 uint32_t canopenGetTxReject(void);
 
+/* 收到的 CAN 帧总数（不限 COB-ID）：
+ * 用来区分"RX 引脚/收发器接收通路坏了（恒为 0）"与"总线上真的没帧"。*/
+uint32_t canopenGetRxFrames(void);
+
 /* 挂起/恢复 CANopen 收发与消息分发（串口升级 DFU 期间使用）。
  * 升级时总线上可能没有主站：本节点会反复重发/bus-off，而 1 ms 定时器
  * 还在持续唤醒分发线程，会干扰 DFU 的串口时序。挂起后控制器停止收发，
@@ -42,6 +47,28 @@ uint32_t canopenGetTxReject(void);
  * 内部会先 can_stop() 再改模式、然后 can_start()。*/
 int canopenSetLoopback(bool on);
 bool canopenGetLoopback(void);
+
+/* CAN 控制器工作模式 */
+typedef enum {
+	CANOPEN_MODE_NORMAL = 0,   /* 正常收发 */
+	CANOPEN_MODE_LOOPBACK,     /* 内部回环（自检，不经引脚）*/
+	CANOPEN_MODE_LISTEN,       /* 只听（不发/不 ACK），用于单独验证 RX 通路 */
+} canopenMode_t;
+
+/* 运行时选择 CAN 通道：1 = FDCAN1(PH13/PH14)，2 = FDCAN2(PB13/PB5)。
+ * 内部会停当前控制器 → 绑定新控制器 → 启动。返回 0 表示成功。*/
+int canopenSetBus(unsigned int bus);
+int canopenSetMode(canopenMode_t mode);
+canopenMode_t canopenGetMode(void);
+
+/* 当前通道 RX/TX 引脚电平：bit0 = RX, bit1 = TX（1 = 高/隐性）*/
+unsigned int canopenGetPinLevels(void);
+
+/* 运行时修改/读取波特率（诊断用；can baud <rate>）*/
+int canopenSetBitrate(uint32_t baud);
+uint32_t canopenGetBitrate(void);
+unsigned int canopenGetBus(void);
+const struct device *canopenGetDevice(void);
 
 void canopenSuspend(void);
 void canopenResume(void);
