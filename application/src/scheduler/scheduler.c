@@ -159,10 +159,8 @@ static K_WORK_DELAYABLE_DEFINE(wdi_work, wdiWorkFn);
 
 static void statusWorkFn(struct k_work *w)
 {
-	/* 周期打印 7 路电流采样（pdc1..pdc7）：原始 ADC + 换算电流。
-	 * 每路系数不同，见 bspAinCurCh[]（V = Iout × 系数）。*/
-	bspAinPrintCurrents(true);
-
+	/* 周期状态日志：当前不打印 ADC/电流信息。
+	 * 采样与换算功能保留，需要时用 cur / ain [raw] 命令查询。*/
 	k_work_schedule(k_work_delayable_from_work(w), K_MSEC(3000));
 }
 
