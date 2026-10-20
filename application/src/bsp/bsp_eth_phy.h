@@ -39,6 +39,7 @@ void bspEthPhyLoopbackTestStart(void);
 void bspEthMmcTxTest(void);
 void bspEthMmcRxReport(void);
 void bspEthSetPromisc(bool on);
+void bspEthRxPinSample(uint32_t ms);
 
 /* MAC 内部环回自测（绕开 PHY，判断 MAC 发出的数据是否正确）*/
 void bspEthMacLoopbackSelfTest(void);

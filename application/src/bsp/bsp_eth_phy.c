@@ -540,6 +540,67 @@ void bspEthTxDriveData(unsigned int enable)
  *   能收到自己发的帧 => MAC/DMA/缓冲/描述符发出的数据是好的 => 故障在 PHY
  *   收不到            => MAC 侧发出数据本身有问题（驱动/DMA/缓冲）
  * 结束后自动关闭环回。*/
+/* 把 RMII 的三根接收脚临时切成 GPIO 输入，采样一段时间统计跳变，
+ * 用完恢复 AF11。用于在没有示波器时判断"MCU 侧是否真的看得到 PHY 输出"。
+ *   PA7 = ETH_RMII_CRS_DV, PC4 = ETH_RMII_RXD0, PC5 = ETH_RMII_RXD1 (AF11) */
+void bspEthRxPinSample(uint32_t ms)
+{
+	uint32_t pa7_m = (3u << 14), pc4_m = (3u << 8), pc5_m = (3u << 10);
+	uint32_t pa7_moder = GPIOA->MODER, pc_moder = GPIOC->MODER;
+	uint32_t pa7_afr = GPIOA->AFR[0], pc_afr = GPIOC->AFR[0];
+	uint32_t pa7_pupd = GPIOA->PUPDR, pc_pupd = GPIOC->PUPDR;
+	uint32_t n = 0, chg_crs = 0, chg_d0 = 0, chg_d1 = 0, hi_crs = 0, hi_d0 = 0, hi_d1 = 0;
+	uint32_t last_crs, last_d0, last_d1;
+
+	printk("ETHRX: 采样 PA7(CRS_DV)/PC4(RXD0)/PC5(RXD1) %u ms（期间请在 Mac 上持续 ping）\r\n",
+	       (unsigned)ms);
+
+	__HAL_RCC_GPIOA_CLK_ENABLE();
+	__HAL_RCC_GPIOC_CLK_ENABLE();
+
+	/* 输入、无上下拉（板上已有外部上拉）*/
+	GPIOA->MODER = (pa7_moder & ~pa7_m);
+	GPIOC->MODER = (pc_moder & ~(pc4_m | pc5_m));
+	GPIOA->PUPDR = (pa7_pupd & ~pa7_m);
+	GPIOC->PUPDR = (pc_pupd & ~(pc4_m | pc5_m));
+	k_busy_wait(50);
+
+	last_crs = (GPIOA->IDR >> 7) & 1u;
+	last_d0  = (GPIOC->IDR >> 4) & 1u;
+	last_d1  = (GPIOC->IDR >> 5) & 1u;
+
+	for (uint32_t i = 0; i < ms * 500u; i++) {   /* 紧凑采样，约 1~2 us 一次 */
+		uint32_t c = (GPIOA->IDR >> 7) & 1u;
+		uint32_t d0 = (GPIOC->IDR >> 4) & 1u;
+		uint32_t d1 = (GPIOC->IDR >> 5) & 1u;
+
+		if (c != last_crs) { chg_crs++; last_crs = c; }
+		if (d0 != last_d0) { chg_d0++; last_d0 = d0; }
+		if (d1 != last_d1) { chg_d1++; last_d1 = d1; }
+		hi_crs += c; hi_d0 += d0; hi_d1 += d1;
+		n++;
+		if ((i & 0x3FFu) == 0u) {
+			bspWtdgFeed();      /* 忙循环期间保持喂狗 */
+		}
+	}
+
+	/* 恢复 AF11 */
+	GPIOA->MODER = pa7_moder | pa7_m;
+	GPIOC->MODER = pc_moder | (pc4_m | pc5_m);
+	GPIOA->AFR[0] = pa7_afr;
+	GPIOC->AFR[0] = pc_afr;
+	GPIOA->PUPDR = pa7_pupd;
+	GPIOC->PUPDR = pc_pupd;
+
+	printk("ETHRX: 样本=%u  CRS_DV(PA7): 跳变=%u 高电平比例=%u%%\r\n",
+	       (unsigned)n, (unsigned)chg_crs, (unsigned)(n ? (hi_crs * 100u) / n : 0u));
+	printk("ETHRX: RXD0(PC4): 跳变=%u 高=%u%%   RXD1(PC5): 跳变=%u 高=%u%%\r\n",
+	       (unsigned)chg_d0, (unsigned)(n ? (hi_d0 * 100u) / n : 0u),
+	       (unsigned)chg_d1, (unsigned)(n ? (hi_d1 * 100u) / n : 0u));
+	printk("ETHRX: 判读：CRS_DV 跳变>0 => MCU 看得到 PHY 输出（问题在 MAC 内部）\r\n");
+	printk("ETHRX:       CRS_DV 跳变=0 且高=0%% => PHY 没在驱动 CRS_DV（或被 LED 拉死）\r\n");
+}
+
 void bspEthMacLoopbackSelfTest(void)
 {
 	static const char payload[] = "macloopback";
