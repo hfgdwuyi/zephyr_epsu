@@ -167,18 +167,31 @@ int main(void)
 	}
 
 	bspBoardInit();
+
+	/* 外部看门狗 MAX6703A 是硬件常开的（WDI=PH9），启动过程必须持续翻转它，
+	 * 否则在初始化较慢时（QSPI/网络等）会被复位。bspDoutSetBitmap 只改位图，
+	 * 需 bspDoutUpdate() 才真正写引脚。*/
+	max6703aFeed();
+	bspDoutUpdate();
+
 	stateMachineInit();
 	bspWtdgInit();
 
 	bspWtdgFeed();
+	max6703aFeed();
+	bspDoutUpdate();
 
 	max6703aInit();
 	acMeterInit();
 	
 	bspWtdgFeed();
+	max6703aFeed();
+	bspDoutUpdate();
 
 	tmp75Init();     
 	bspWtdgFeed();
+	max6703aFeed();
+	bspDoutUpdate();
 
 	/* LED heartbeat */
 	heartbeatStart();

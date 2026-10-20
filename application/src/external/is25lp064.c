@@ -20,7 +20,8 @@
 
 /* Devicetree wiring: IS25LP064 node from application/app.overlay.
  * Guarded so the module compiles even if the node is removed later. */
-#if DT_NODE_EXISTS(DT_NODELABEL(is25lp064))
+/* 用 HAS_STATUS：QSPI 关闭时该节点仍存在但不可用，不能取设备句柄 */
+#if DT_NODE_HAS_STATUS(DT_NODELABEL(is25lp064), okay)
 #define IS25LP064_DEV_AVAILABLE 1
 #else
 #define IS25LP064_DEV_AVAILABLE 0
