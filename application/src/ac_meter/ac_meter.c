@@ -272,10 +272,11 @@ void acMeterUpdate(void)
 
 		if (++print_cnt >= 1000U) {
 			print_cnt = 0;
-			printk("AC: Vin=%u.%u Vrms  f=%u.%u Hz\r\n",
+			printk("AC: Vin=%u.%u Vrms  f=%u.%u Hz  edges=%u\r\n",
 			       (unsigned)(s_vin_rms_mv / 1000U),
 			       (unsigned)((s_vin_rms_mv % 1000U) / 100U),
-			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10));
+			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
+			       (unsigned)s_edge_count);
 		}
 	}
 
