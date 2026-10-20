@@ -80,7 +80,7 @@ static const struct gpio_dt_spec zero_en_spec =
 /* 无过零判定阈值（采样点数）：2 × 最长周期(33 ms) / 200 us ≈ 330 */
 /* 输出平滑：最近 N 个整周期的滑动平均（N×20 ms = 160 ms），
  * 抑制个别窗口因采样点抖动导致的偶发跳变。*/
-#define AC_METER_SMOOTH_N      8
+#define AC_METER_SMOOTH_N      16
 
 #define AC_METER_NOEDGE_TICKS  (2U * AC_METER_PERIOD_MAX_US / AC_SAMPLER_PERIOD_US)
 
@@ -196,8 +196,11 @@ static void windowFinalize(void)
 		return;   /* 点数太少，丢弃 */
 	}
 
-	const int64_t mean = (int64_t)s_win_sum / (int64_t)n;
-	const int64_t var  = (int64_t)(s_win_sumsq / n) - (mean * mean);
+	/* 精确方差：var = (n·Σv² − (Σv)²) / n²
+	 * 用整数精确计算，避免 (Σv²/n) 与 mean² 两个大数相减时的截断误差。*/
+	const int64_t sum = (int64_t)s_win_sum;
+	const int64_t num = (int64_t)((int64_t)n * (int64_t)s_win_sumsq) - (sum * sum);
+	const int64_t var = (num > 0) ? (num / ((int64_t)n * (int64_t)n)) : 0;
 
 	const uint32_t rms_ac = (var > 0) ? isqrt32((uint64_t)var) : 0U;
 
