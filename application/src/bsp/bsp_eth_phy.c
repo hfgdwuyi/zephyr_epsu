@@ -271,6 +271,38 @@ int bspEthPhyFixup(void)
 }
 
 /* POST_KERNEL 59：早于 ETH MAC 的 60，且不受 mdio 子节点依赖约束 */
+/* 只把静态 IPv4 地址挂到接口上（不等待链路、不阻塞、不打循环日志）。
+ * 接口 up/down 交给 CONFIG_NET_CONNECTION_MANAGER 随 carrier 处理；
+ * 这样既避免 net_config 的阻塞等待（曾导致看门狗复位循环），
+ * 也能保证链路建立后地址立即生效。*/
+static int ethDefaultIpInit(void)
+{
+	struct net_if *iface = net_if_get_default();
+	struct in_addr addr;
+
+	if (iface == NULL) {
+		return 0;
+	}
+
+	struct in_addr my_addr;
+
+	if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_ADDR, &my_addr) == 0) {
+		struct net_if_addr *ifaddr = net_if_ipv4_addr_add(iface, &my_addr, NET_ADDR_MANUAL, 0);
+
+		if (ifaddr != NULL) {
+			printk("ETH: static IPv4 %s added\r\n", CONFIG_NET_CONFIG_MY_IPV4_ADDR);
+		}
+	}
+#ifdef CONFIG_NET_CONFIG_MY_IPV4_NETMASK
+	if (net_addr_pton(AF_INET, CONFIG_NET_CONFIG_MY_IPV4_NETMASK, &addr) == 0) {
+		net_if_ipv4_set_netmask_by_addr(iface, &my_addr, &addr);
+	}
+#endif
+	return 0;
+}
+
+SYS_INIT(ethDefaultIpInit, APPLICATION, 90);
+
 SYS_INIT(bspEthPhyFixup, POST_KERNEL, 59);
 
 int bspEthPhyRefix(void)
