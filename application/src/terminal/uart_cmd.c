@@ -495,6 +495,25 @@ static void cmdNetInfo(void)
 			(void)phy_read(phy, 0x01, &bmsr);
 			(void)phy_read(phy, 0x05, &anlpar);
 			/* ---- SYSCFG EPIS：ETH 接口选择（RMII 必须为 4）---- */
+	/* ETH TX 三脚必须处于 AF11（MODER=10）。注意 bspEthPhyFixup() 的引脚自检
+	 * 会把它们设成 GPIO 输出，若驱动 pinctrl 未接管，信号到不了焊盘。*/
+	{
+		uint32_t moder = GPIOG->MODER;
+		uint32_t afr1  = GPIOG->AFR[1];
+		unsigned m11 = (unsigned)((moder >> 22) & 3u);
+		unsigned m12 = (unsigned)((moder >> 24) & 3u);
+		unsigned m13 = (unsigned)((moder >> 26) & 3u);
+		unsigned a11 = (unsigned)((afr1 >> 12) & 0xFu);
+		unsigned a12 = (unsigned)((afr1 >> 16) & 0xFu);
+		unsigned a13 = (unsigned)((afr1 >> 20) & 0xFu);
+
+		printk("PIN: PG11 MODER=%u AF=%u | PG12 MODER=%u AF=%u | PG13 MODER=%u AF=%u %s\r\n",
+		       m11, a11, m12, a12, m13, a13,
+		       (m11 == 2u && m12 == 2u && m13 == 2u &&
+		        a11 == 11u && a12 == 11u && a13 == 11u)
+		       ? "OK(AF11)" : "<- 不是 AF11！TX 信号到不了 PHY");
+	}
+
 	printk("SYSCFG: PMCR=0x%08X EPIS_SEL=%u (RMII=4) %s\r\n",
 	       (unsigned int)SYSCFG->PMCR, (unsigned int)((SYSCFG->PMCR >> 21) & 7u),
 	       (((SYSCFG->PMCR >> 21) & 7u) == 4u) ? "OK" : "<- 不是 RMII！");
