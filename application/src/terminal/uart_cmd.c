@@ -551,7 +551,7 @@ static void cmdNetInfo(void)
 		printk("RXCH: MACCR.RE=%u TE=%u LM=%u | DMACRDLAR=0x%08X DMACRDR=0x%08X DMASR=0x%08X\r\n",
 		       (unsigned)(maccr & 1u), (unsigned)((maccr >> 1) & 1u),
 		       (unsigned)((maccr >> 12) & 1u),
-		       (unsigned int)rdl, (unsigned int)eth->DMACRDR,
+		       (unsigned int)rdl, (unsigned int)eth->DMACRDTPR,
 		       (unsigned int)eth->DMACSR);
 
 		if (rdl != 0u) {
