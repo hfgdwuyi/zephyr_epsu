@@ -86,7 +86,9 @@ static volatile uint32_t s_last_edge_cycles;  /* 最近一次边沿时刻       
 static volatile uint32_t s_prev_edge_cycles;  /* 上一次边沿时刻（求整周期）  */
 static volatile uint32_t s_last_period_us;    /* 实测工频周期（us）          */
 static volatile uint32_t s_edge_count;        /* 累计边沿数                  */
-static volatile uint32_t s_edge_seq;          /* 边沿序号（采样线程据此结算）*/
+static volatile uint32_t s_edge_seq;          /* 边沿序号（每个边沿 +1）      */
+static volatile uint32_t s_period_seq;        /* 整周期序号（每 2 个边沿 +1） */
+static volatile uint32_t s_edge_parity;       /* 边沿奇偶计数                 */
 
 static struct gpio_callback zero_en_cb;
 
@@ -170,6 +172,13 @@ static void zeroEnCallback(const struct device *port, struct gpio_callback *cb,
 	s_last_edge_cycles = now;
 	s_edge_count++;
 	s_edge_seq++;
+
+	/* TL3310 输出为 2× 工频（相邻边沿间隔 = 半个工频周期）。
+	 * 每 2 个边沿构成一个完整工频周期，作为 RMS 窗口的同步点。*/
+	if (++s_edge_parity >= 2U) {
+		s_edge_parity = 0U;
+		s_period_seq++;
+	}
 }
 
 /* ==================== 计算与采样 ==================== */
@@ -211,7 +220,7 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 		/* PA5 镜像输出（示波器观察采样波形）*/
 		bspAoutWrite(AOUT_PWR_ON_OFF, v_mv);
 
-		const uint32_t seq = s_edge_seq;
+		const uint32_t seq = s_period_seq;
 
 		if (seq != s_win_edges) {
 			/* 新过零边沿：结算上一周期，开启新窗口 */
@@ -281,6 +290,8 @@ void acMeterInit(void)
 	s_last_period_us   = 0;
 	s_edge_count       = 0;
 	s_edge_seq         = 0;
+	s_period_seq       = 0;
+	s_edge_parity      = 0;
 	s_vin_rms_mv       = 0;
 	s_freq_dhz         = 0;
 	s_ac_present       = false;
