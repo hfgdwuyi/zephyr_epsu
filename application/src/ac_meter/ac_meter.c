@@ -99,6 +99,9 @@ static int16_t  s_win_min;                    /* 窗口内最小采样(mV) */
 static int16_t  s_win_max;                    /* 窗口内最大采样(mV) */
 static uint32_t s_dbg_rms_ac;                 /* 最近一次 rms_ac (mV) */
 static int32_t  s_dbg_mean;                   /* 最近一次 mean (mV) */
+static uint32_t s_dbg_n;                      /* 最近一次窗口采样点数 */
+static int16_t  s_dbg_min;                    /* 最近一次窗口最小采样 */
+static int16_t  s_dbg_max;                    /* 最近一次窗口最大采样 */
 
 /* 发布结果 */
 static volatile uint32_t s_vin_rms_mv;
@@ -187,6 +190,9 @@ static void windowFinalize(void)
 
 	s_dbg_rms_ac = rms_ac;
 	s_dbg_mean   = (int32_t)mean;
+	s_dbg_n      = n;
+	s_dbg_min    = s_win_min;
+	s_dbg_max    = s_win_max;
 	s_vin_rms_mv = (rms_ac * AC_METER_VIN_SCALE_MUL) / AC_METER_VIN_SCALE_DIV;
 }
 
@@ -251,10 +257,10 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 			       (unsigned)((s_vin_rms_mv % 1000U) / 100U),
 			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
 			       (unsigned)s_edge_count);
-			printk("ACDBG: rms_ac=%u mV  mean=%d mV  n=%u  min=%d  max=%d  p-p=%d\r\n",
-			       (unsigned)s_dbg_rms_ac, (int)s_dbg_mean, (unsigned)s_win_cnt,
-			       (int)s_win_min, (int)s_win_max,
-			       (int)(s_win_max - s_win_min));
+			printk("ACDBG: rms_ac=%u mV  mean=%d mV  n_fin=%u  min=%d  max=%d  p-p=%d\r\n",
+			       (unsigned)s_dbg_rms_ac, (int)s_dbg_mean, (unsigned)s_dbg_n,
+			       (int)s_dbg_min, (int)s_dbg_max,
+			       (int)(s_dbg_max - s_dbg_min));
 		}
 
 		k_usleep(AC_SAMPLER_PERIOD_US);
@@ -286,6 +292,9 @@ void acMeterInit(void)
 	s_win_max          = 0;
 	s_dbg_rms_ac       = 0;
 	s_dbg_mean         = 0;
+	s_dbg_n            = 0;
+	s_dbg_min          = 0;
+	s_dbg_max          = 0;
 
 	/* zero_en GPIO：输入 + 双边沿中断 */
 	if (!device_is_ready(zero_en_spec.port)) {
