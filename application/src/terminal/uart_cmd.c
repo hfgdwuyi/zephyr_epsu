@@ -177,7 +177,8 @@ static void cmdHelp(void)
 		  "  ethloop                 - run PHY internal loopback self-test\r\n"
 		    "  ethmmc                  - send broadcast UDP, check MAC MMC tx counters\r\n"
 		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n"
-		  "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
+		  "  ethpromisc <0|1>        - MAC receive-all (diagnose RX path)\r\n"
+  "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
 		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
 		  "  phystrap                - soft-reset PHY to strap default, no reg writes (reboot to undo)\r\n"
@@ -1278,6 +1279,10 @@ static void uartCmdExecute(char *cmdline)
 	} else if (strcmp(cmd, "refclk") == 0) {
 		/* refclk 1|0 —— 临时切换 REF_CLK 方向（诊断：量 REF_CLK 有无 100MHz 输出）*/
 		bspEthRefClkOut((args != NULL && args[0] == '1') ? 1u : 0u);
+	} else if (strcmp(cmd, "ethpromisc") == 0) {
+		/* ethpromisc 0|1 —— 打开 MAC 的"接收全部"，用于判断 RX 通路是否正常 */
+		bspEthSetPromisc(!(args != NULL && args[0] == '0'));
+		bspEthMmcRxReport();
 	} else if (strcmp(cmd, "phydump") == 0) {
 		bspEthPhyDumpAll();
 	} else if (strcmp(cmd, "eth10m") == 0) {

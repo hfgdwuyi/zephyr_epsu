@@ -664,6 +664,22 @@ void bspEthForce100M(void)
 static char ethMmcDelta[24] = "?";
 
 /* RX 侧 MMC 计数：判断板子到底有没有收到帧（以及是否 CRC/对齐错误）*/
+/* 打开/关闭 MAC 的 "接收全部"（MACPFR.RA）。
+ * 诊断用：若打开后 RX 计数开始增长，说明 PHY->MAC 的接收通路是好的，
+ * 之前收不到只是过滤/协议栈问题；若仍为 0，则是 RX 物理通路问题。*/
+void bspEthSetPromisc(bool on)
+{
+	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+
+	if (on) {
+		eth->MACPFR |= ETH_MACPFR_RA;
+	} else {
+		eth->MACPFR &= ~ETH_MACPFR_RA;
+	}
+	printk("ETH-PROMISC: MACPFR=0x%08X (RA=%u)\r\n",
+	       (unsigned int)eth->MACPFR, (unsigned int)((eth->MACPFR >> 31) & 1u));
+}
+
 void bspEthMmcRxReport(void)
 {
 	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
