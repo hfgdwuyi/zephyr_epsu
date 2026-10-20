@@ -64,6 +64,9 @@ int16_t acMeterGetVinFreq(void);
 /* True while a valid zero-crossing signal is present. */
 bool acMeterAcPresent(void);
 
+/* 累计过零边沿数（用于判断过零信号是否真的进来） */
+uint32_t acMeterGetEdgeCount(void);
+
 /* Reset internal state (window, counters). */
 void acMeterInit(void);
 

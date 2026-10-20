@@ -158,6 +158,7 @@ static void cmdHelp(void)
 		  "  getdin                  - read DIN bitmap\r\n"
 		  "  ain [raw]               - read all ADC channels (all by default)\r\n"
 		  "  cur                     - PC2 current sense: print raw ADC + voltage + current\r\n"
+		  "  ac                      - AC voltage sampling: raw ADC / DAC mirror / Vrms / freq / edges\r\n"
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
 		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
@@ -485,6 +486,26 @@ static void cmdTemp(void)
  *        => I(A) = V / (5.49 × 0.0183) = V / 0.100467
  * 参考电压按 3.3 V、12 bit（0..4095）换算。
  * 输出：原始 ADC 值 + 采样电压(mV) + 换算电流(A)。*/
+/* ---- ac: 交流电压采样查询 ----
+ * PA5(DAC) 输出采样镜像；这里给出 原始 ADC / 镜像电压 / 有效值 / 频率 / 过零边沿数 */
+static void cmdAc(void)
+{
+	char buf[120];
+	const uint32_t raw = bspAinReadRaw(AIN_ADC_VIN);
+	const uint32_t vdac = (raw * 3300U) / 4095U;
+	const uint32_t rms = acMeterGetVinRmsMv();
+	const int16_t  f   = acMeterGetVinFreq();
+
+	snprintk(buf, sizeof(buf),
+		 "AC: adc=%u Vdac=%u.%03uV Vin=%u.%uVrms f=%u.%uHz edges=%u %s\r\n",
+		 (unsigned)raw, (unsigned)(vdac / 1000U), (unsigned)(vdac % 1000U),
+		 (unsigned)(rms / 1000U), (unsigned)((rms % 1000U) / 100U),
+		 (unsigned)(f / 10), (unsigned)(f % 10),
+		 (unsigned)acMeterGetEdgeCount(),
+		 acMeterAcPresent() ? "(AC present)" : "(no AC)");
+	uartTxStr(buf);
+}
+
 static void cmdCur(void)
 {
 	uartTxStr("--- 电流采样（pdc1..pdc7）---\r\n");
@@ -972,6 +993,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdTemp();
 	} else if (strcmp(cmd, "can") == 0) {
 		cmdCan(args);
+	} else if (strcmp(cmd, "ac") == 0) {
+		cmdAc();
 	} else if (strcmp(cmd, "cur") == 0) {
 		cmdCur();
 	} else if (strcmp(cmd, "ain") == 0) {

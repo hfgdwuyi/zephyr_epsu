@@ -38,6 +38,7 @@
 
 /* BSP */
 #include "bsp_ain.h"
+#include "bsp_aout.h"
 
 /* Application */
 #include "ac_meter.h"
@@ -256,9 +257,27 @@ void acMeterUpdate(void)
 	}
 
 	/* 2) sample adc_vin and slide the RMS window (regardless of validity) */
-	int16_t v_mv = (int16_t)((bspAinReadRaw(AIN_ADC_VIN) * AC_METER_ADC_VREF_MV)
-				  / AC_METER_ADC_MAX);
-	uint32_t rms_ac = windowPush(v_mv);
+	const uint32_t raw    = bspAinReadRaw(AIN_ADC_VIN);
+	int16_t        v_mv   = (int16_t)((raw * AC_METER_ADC_VREF_MV) / AC_METER_ADC_MAX);
+	uint32_t       rms_ac = windowPush(v_mv);
+
+	/* 2b) PA5 (DAC1_OUT2) 输出 AC 采样的镜像，便于用示波器观察采样波形 */
+	bspAoutWrite(AOUT_PWR_ON_OFF, v_mv);
+
+	/* 2c) 每秒打印一次：原始 ADC / 镜像电压 / 有效值 / 频率 / 过零边沿数 */
+	{
+		static uint32_t print_cnt;
+
+		if (++print_cnt >= 1000U) {
+			print_cnt = 0;
+			printk("AC: adc=%u Vdac=%u.%03uV Vin=%u.%uVrms f=%u.%uHz edges=%u\r\n",
+			       (unsigned)raw,
+			       (unsigned)(v_mv / 1000), (unsigned)(v_mv % 1000),
+			       (unsigned)(s_vin_rms_mv / 1000U), (unsigned)((s_vin_rms_mv % 1000U) / 100U),
+			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
+			       (unsigned)s_edge_count);
+		}
+	}
 
 	/* 3) zero-crossing validity: accepted period + edges still arriving */
 	uint32_t period_us = s_last_period_us;
@@ -298,6 +317,11 @@ uint32_t acMeterGetVinRmsMv(void)
 int16_t acMeterGetVinFreq(void)
 {
 	return s_freq_dhz;
+}
+
+uint32_t acMeterGetEdgeCount(void)
+{
+	return s_edge_count;
 }
 
 bool acMeterAcPresent(void)
