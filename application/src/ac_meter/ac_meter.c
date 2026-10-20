@@ -57,8 +57,11 @@ static const struct gpio_dt_spec zero_en_spec =
  *       即实际硬件分压比只有理论值的 0.714 倍。
  *       标定：209.53 × 220 / 157 = 293.6
  * 若用外部万用表量到的市电不是 220 V，按比例再调此值即可：
- *       MUL_new = 29360 × 实测电压 / 220 */
-#define AC_METER_VIN_SCALE_MUL 29360U
+ *       MUL_new = 29360 × 实测电压 / 220
+ *
+ * 2026-10 再修正：按 52.3 / 50.2 等比例放大（×1.0418）
+ *       29360 × 52.3 / 50.2 = 30588 */
+#define AC_METER_VIN_SCALE_MUL 30588U
 #define AC_METER_VIN_SCALE_DIV 100U
 
 /* 12 bit ADC，VDDA = 3.3 V */
