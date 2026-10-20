@@ -78,6 +78,10 @@ static const struct gpio_dt_spec zero_en_spec =
 #define AC_SAMPLER_STACK_SZ    1536
 
 /* 无过零判定阈值（采样点数）：2 × 最长周期(33 ms) / 200 us ≈ 330 */
+/* 输出平滑：最近 N 个整周期的滑动平均（N×20 ms = 160 ms），
+ * 抑制个别窗口因采样点抖动导致的偶发跳变。*/
+#define AC_METER_SMOOTH_N      8
+
 #define AC_METER_NOEDGE_TICKS  (2U * AC_METER_PERIOD_MAX_US / AC_SAMPLER_PERIOD_US)
 
 /* ==================== 状态 ==================== */
@@ -97,13 +101,13 @@ static int32_t  s_win_sum;                    /* Σv  (mV)   */
 static uint64_t s_win_sumsq;                  /* Σv² (mV²)  */
 static uint32_t s_win_cnt;                    /* 采样点数   */
 static uint32_t s_win_edges;                  /* 已结算到的边沿序号 */
-static int16_t  s_win_min;                    /* 窗口内最小采样(mV) */
-static int16_t  s_win_max;                    /* 窗口内最大采样(mV) */
 static uint32_t s_dbg_rms_ac;                 /* 最近一次 rms_ac (mV) */
 static int32_t  s_dbg_mean;                   /* 最近一次 mean (mV) */
-static uint32_t s_dbg_n;                      /* 最近一次窗口采样点数 */
-static int16_t  s_dbg_min;                    /* 最近一次窗口最小采样 */
-static int16_t  s_dbg_max;                    /* 最近一次窗口最大采样 */
+/* 滑动平均 */
+static uint32_t s_vin_hist[AC_METER_SMOOTH_N];
+static uint8_t  s_vin_idx;
+static uint8_t  s_vin_cnt;
+static uint32_t s_vin_sum;
 
 /* 发布结果 */
 static volatile uint32_t s_vin_rms_mv;
@@ -197,12 +201,20 @@ static void windowFinalize(void)
 
 	const uint32_t rms_ac = (var > 0) ? isqrt32((uint64_t)var) : 0U;
 
-	s_dbg_rms_ac = rms_ac;
-	s_dbg_mean   = (int32_t)mean;
-	s_dbg_n      = n;
-	s_dbg_min    = s_win_min;
-	s_dbg_max    = s_win_max;
-	s_vin_rms_mv = (rms_ac * AC_METER_VIN_SCALE_MUL) / AC_METER_VIN_SCALE_DIV;
+	/* 本周期瞬时值 */
+	const uint32_t vin_now = (rms_ac * AC_METER_VIN_SCALE_MUL) / AC_METER_VIN_SCALE_DIV;
+
+	/* 最近 N 个周期滑动平均 → 抑制偶发单周期跳变 */
+	s_vin_sum -= s_vin_hist[s_vin_idx];
+	s_vin_hist[s_vin_idx] = vin_now;
+	s_vin_sum += vin_now;
+	if (++s_vin_idx >= AC_METER_SMOOTH_N) {
+		s_vin_idx = 0;
+	}
+	if (s_vin_cnt < AC_METER_SMOOTH_N) {
+		s_vin_cnt++;
+	}
+	s_vin_rms_mv = s_vin_sum / s_vin_cnt;
 }
 
 /* 采样线程（5 kHz）：采样 → PA5 镜像 → 累加；过零边沿结算上一周期 */
@@ -232,8 +244,6 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 			s_win_sum   = 0;
 			s_win_sumsq = 0;
 			s_win_cnt   = 0;
-			s_win_min   = 0x7FFF;
-			s_win_max   = -0x7FFF;
 			no_edge_cnt = 0;
 		} else if (++no_edge_cnt > AC_METER_NOEDGE_TICKS) {
 			/* 长时间无过零 → 无交流 */
@@ -246,8 +256,6 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 		s_win_sum   += v_mv;
 		s_win_sumsq += (uint64_t)((int32_t)v_mv * (int32_t)v_mv);
 		s_win_cnt++;
-		if (v_mv < s_win_min) { s_win_min = v_mv; }
-		if (v_mv > s_win_max) { s_win_max = v_mv; }
 
 		/* 频率（仅当周期在合理范围内）*/
 		{
@@ -266,10 +274,6 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 			       (unsigned)((s_vin_rms_mv % 1000U) / 100U),
 			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
 			       (unsigned)s_edge_count);
-			printk("ACDBG: rms_ac=%u mV  mean=%d mV  n_fin=%u  min=%d  max=%d  p-p=%d\r\n",
-			       (unsigned)s_dbg_rms_ac, (int)s_dbg_mean, (unsigned)s_dbg_n,
-			       (int)s_dbg_min, (int)s_dbg_max,
-			       (int)(s_dbg_max - s_dbg_min));
 		}
 
 		k_usleep(AC_SAMPLER_PERIOD_US);
@@ -299,13 +303,12 @@ void acMeterInit(void)
 	s_win_sumsq        = 0;
 	s_win_cnt          = 0;
 	s_win_edges        = 0;
-	s_win_min          = 0x7FFF;
-	s_win_max          = 0;
-	s_dbg_rms_ac       = 0;
-	s_dbg_mean         = 0;
-	s_dbg_n            = 0;
-	s_dbg_min          = 0;
-	s_dbg_max          = 0;
+	s_vin_idx          = 0;
+	s_vin_cnt          = 0;
+	s_vin_sum          = 0;
+	for (uint8_t k = 0; k < AC_METER_SMOOTH_N; k++) {
+		s_vin_hist[k] = 0;
+	}
 
 	/* zero_en GPIO：输入 + 双边沿中断 */
 	if (!device_is_ready(zero_en_spec.port)) {
