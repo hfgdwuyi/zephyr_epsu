@@ -539,6 +539,8 @@ static void cmdNetInfo(void)
 		}
 	}
 
+	bspEthMmcRxReport();
+
 	printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
 			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
 			printk("     BMSR=0x%04X link=%u aneg_done=%u  ANLPAR=0x%04X %s\r\n",

@@ -663,6 +663,17 @@ void bspEthForce100M(void)
 /* MMC 发送计数增量：持久保存并跟随 NET 行反复打印，避免被日志洪水吞掉 */
 static char ethMmcDelta[24] = "?";
 
+/* RX 侧 MMC 计数：判断板子到底有没有收到帧（以及是否 CRC/对齐错误）*/
+void bspEthMmcRxReport(void)
+{
+	ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+
+	(void)eth->MMCRIR;   /* 读清状态位，保证后续计数是最新值 */
+	printk("ETHMMC-RX: good_unicast=%u  crc_err=%u  align_err=%u\r\n",
+	       (unsigned int)eth->MMCRUPGR, (unsigned int)eth->MMCRCRCEPR,
+	       (unsigned int)eth->MMCRAEPR);
+}
+
 void bspEthMmcTxTest(void)
 {
 	static const char payload[] = "ethmmc";
