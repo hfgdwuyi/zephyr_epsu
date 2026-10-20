@@ -259,23 +259,23 @@ void acMeterUpdate(void)
 	/* 2) sample adc_vin and slide the RMS window (regardless of validity) */
 	const uint32_t raw    = bspAinReadRaw(AIN_ADC_VIN);
 	int16_t        v_mv   = (int16_t)((raw * AC_METER_ADC_VREF_MV) / AC_METER_ADC_MAX);
+
+	(void)raw;   /* raw 仅用于换算 v_mv */
 	uint32_t       rms_ac = windowPush(v_mv);
 
 	/* 2b) PA5 (DAC1_OUT2) 输出 AC 采样的镜像，便于用示波器观察采样波形 */
 	bspAoutWrite(AOUT_PWR_ON_OFF, v_mv);
 
-	/* 2c) 每秒打印一次：原始 ADC / 镜像电压 / 有效值 / 频率 / 过零边沿数 */
+	/* 2c) 每秒打印一次计算出的交流有效值与频率 */
 	{
 		static uint32_t print_cnt;
 
 		if (++print_cnt >= 1000U) {
 			print_cnt = 0;
-			printk("AC: adc=%u Vdac=%u.%03uV Vin=%u.%uVrms f=%u.%uHz edges=%u\r\n",
-			       (unsigned)raw,
-			       (unsigned)(v_mv / 1000), (unsigned)(v_mv % 1000),
-			       (unsigned)(s_vin_rms_mv / 1000U), (unsigned)((s_vin_rms_mv % 1000U) / 100U),
-			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
-			       (unsigned)s_edge_count);
+			printk("AC: Vin=%u.%u Vrms  f=%u.%u Hz\r\n",
+			       (unsigned)(s_vin_rms_mv / 1000U),
+			       (unsigned)((s_vin_rms_mv % 1000U) / 100U),
+			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10));
 		}
 	}
 
