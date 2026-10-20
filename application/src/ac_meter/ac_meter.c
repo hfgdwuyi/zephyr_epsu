@@ -32,7 +32,6 @@
 
 /* BSP */
 #include "bsp_ain.h"
-#include "bsp_aout.h"
 
 /* Application */
 #include "ac_meter.h"
@@ -226,7 +225,6 @@ static void windowFinalize(void)
 /* 采样线程（5 kHz）：采样 → PA5 镜像 → 累加；过零边沿结算上一周期 */
 static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 {
-	uint32_t print_cnt   = 0;
 	uint32_t no_edge_cnt = 0;
 
 	ARG_UNUSED(p1); ARG_UNUSED(p2); ARG_UNUSED(p3);
@@ -234,9 +232,6 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 	while (1) {
 		const uint32_t raw  = bspAinReadRaw(AIN_ADC_VIN);
 		const int16_t  v_mv = (int16_t)((raw * AC_METER_ADC_VREF_MV) / AC_METER_ADC_MAX);
-
-		/* PA5 镜像输出（示波器观察采样波形）*/
-		bspAoutWrite(AOUT_PWR_ON_OFF, v_mv);
 
 		const uint32_t seq = s_period_seq;
 
@@ -270,16 +265,6 @@ static void acSamplerThreadFn(void *p1, void *p2, void *p3)
 			if (p >= AC_METER_PERIOD_MIN_US && p <= AC_METER_PERIOD_MAX_US) {
 				s_freq_dhz = (int16_t)(10000000U / p);
 			}
-		}
-
-		/* 约每秒打印一次计算结果 */
-		if (++print_cnt >= (1000000U / AC_SAMPLER_PERIOD_US)) {
-			print_cnt = 0;
-			printk("AC: Vin=%u.%u Vrms  f=%u.%u Hz  edges=%u\r\n",
-			       (unsigned)(s_vin_rms_mv / 1000U),
-			       (unsigned)((s_vin_rms_mv % 1000U) / 100U),
-			       (unsigned)(s_freq_dhz / 10), (unsigned)(s_freq_dhz % 10),
-			       (unsigned)s_edge_count);
 		}
 
 		k_usleep(AC_SAMPLER_PERIOD_US);

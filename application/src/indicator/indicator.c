@@ -29,9 +29,9 @@ void indicatorSetMode(indicatorMode_t mode)
 
 	/* Apply immediately so no stale value is left before the next update */
 	if (mode == INDICATOR_ON) {
-		/* PA5 现用于输出 AC 采样镜像，呼吸灯不再驱动该通道 */
+		bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)INDICATOR_ON_MV);
 	} else if (mode == INDICATOR_OFF) {
-		/* 同上：PA5 由 ac_meter 占用 */
+		bspAoutWrite(AOUT_PWR_ON_OFF, 0);
 	}
 }
 
@@ -58,13 +58,13 @@ static void indicatorBreath(uint32_t period_ms)
 		mv = ((int32_t)INDICATOR_ON_MV * (int32_t)(period_ms - phase)) / (int32_t)half;
 	}
 
-	/* 同上：PA5 由 ac_meter 占用 */
+	bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)mv);
 }
 
 void indicatorUpdate(void)
 {
 	if (indicator_mode == INDICATOR_MANUAL) {
-		return;   /* MANUAL：由上层直接写 DAC（本工程 PA5 归 ac_meter）*/
+		return;   /* driven by bspAoutWrite() directly */
 	}
 
 	/* While the on/off key is held: breathe at double frequency (key feedback) */
@@ -75,11 +75,11 @@ void indicatorUpdate(void)
 
 	switch (indicator_mode) {
 	case INDICATOR_OFF:
-		/* 同上：PA5 由 ac_meter 占用 */
+		bspAoutWrite(AOUT_PWR_ON_OFF, 0);
 		return;
 
 	case INDICATOR_ON:
-		/* PA5 现用于输出 AC 采样镜像，呼吸灯不再驱动该通道 */
+		bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)INDICATOR_ON_MV);
 		return;
 
 	case INDICATOR_BREATH:
