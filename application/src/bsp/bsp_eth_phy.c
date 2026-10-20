@@ -298,6 +298,9 @@ static int ethDefaultIpInit(void)
 		net_if_ipv4_set_netmask_by_addr(iface, &my_addr, &addr);
 	}
 #endif
+	/* 尝试拉起接口（此阶段可能因 PHY 未就绪而失败，忽略即可；
+	 * 以太网驱动的链路回调会在 carrier 就绪后再次处理）。*/
+	(void)net_if_up(iface);
 	return 0;
 }
 
