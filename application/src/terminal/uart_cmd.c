@@ -542,6 +542,30 @@ static void cmdNetInfo(void)
 
 	bspEthMmcRxReport();
 
+	/* RX 侧 DMA 就绪状态：判断 MAC 接收通道是否真的在等帧 */
+	{
+		ETH_TypeDef *eth = (ETH_TypeDef *)DT_REG_ADDR(DT_NODELABEL(mac));
+		uint32_t rdl = eth->DMACRDLAR;
+		uint32_t maccr = eth->MACCR;
+
+		printk("RXCH: MACCR.RE=%u TE=%u LM=%u | DMACRDLAR=0x%08X DMACRDR=0x%08X DMASR=0x%08X\r\n",
+		       (unsigned)(maccr & 1u), (unsigned)((maccr >> 1) & 1u),
+		       (unsigned)((maccr >> 12) & 1u),
+		       (unsigned int)rdl, (unsigned int)eth->DMACRDR,
+		       (unsigned int)eth->DMACSR);
+
+		if (rdl != 0u) {
+			volatile uint32_t *d = (volatile uint32_t *)rdl;
+
+			/* RDES3 最高位 = OWN（1 表示 DMA 拥有该描述符，正在等帧）*/
+			printk("RXDESC0[%08X]: RDES0=0x%08X RDES1=0x%08X RDES2=0x%08X RDES3=0x%08X (OWN=%u)\r\n",
+			       (unsigned int)rdl, (unsigned int)d[0], (unsigned int)d[1],
+			       (unsigned int)d[2], (unsigned int)d[3],
+			       (unsigned)((d[3] >> 31) & 1u));
+		}
+	}
+
+
 	printk("PHY: OMSO=0x%04X (factory=%u)  CTRL2=0x%04X (REF_CLK_SEL=%u)\r\n",
 			       omso, (omso >> 15) & 1u, ctrl2, (ctrl2 >> 7) & 1u);
 			printk("     BMSR=0x%04X link=%u aneg_done=%u  ANLPAR=0x%04X %s\r\n",
