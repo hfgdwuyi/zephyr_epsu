@@ -16,6 +16,7 @@
 
 /* 打印并修正 KSZ8081 的 strap 覆盖寄存器；返回 0 表示流程走完（不保证硬件一定好）*/
 int bspEthPhyFixup(void);
+void bspEthPhyNormalize(void);
 
 /* 只重新清 factory mode + 选 REF_CLK（不复位、不重启自协商），幂等。
  * 用途：通用 PHY 驱动在 MAC 之后初始化时会复位 PHY，复位会把 OMSO 恢复成

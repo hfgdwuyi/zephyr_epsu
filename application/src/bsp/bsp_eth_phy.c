@@ -174,6 +174,26 @@ static void txPinsSelfTest(void)
 	       (unsigned int)GPIOG->IDR, (unsigned int)GPIOG->AFR[1]);
 }
 
+/* 归一化 PHY 的 CTRL2(0x1F)：
+ * 清掉 "Disable Transmitter"(bit3)、"Remote Loopback"(bit2)、bit1。
+ * 这几个位被诊断命令(ethloop/refclk/ethdata)置上后，PHY 会既不收也不发，
+ * 表现为"链路正常但 RX/TX 都收不到任何帧、三根 RMII 接收线恒低"。
+ * 注意：bit7(REF_CLK_SEL) 必须保持原值，不能一起清。*/
+void bspEthPhyNormalize(void)
+{
+	uint16_t ctrl2 = 0;
+
+	(void)phyRd(0x1F, &ctrl2);
+	if (ctrl2 & (BIT(3) | BIT(2) | BIT(1))) {
+		(void)phyWr(0x1F, (uint16_t)(ctrl2 & ~(BIT(3) | BIT(2) | BIT(1))));
+		k_msleep(10);
+		(void)phyRd(0x1F, &ctrl2);
+	}
+	printk("ETH-PHY: CTRL2=0x%04X (TX_DIS=%u REMOTE_LOOP=%u REF_CLK_SEL=%u)\r\n",
+	       ctrl2, (unsigned)((ctrl2 >> 3) & 1u), (unsigned)((ctrl2 >> 2) & 1u),
+	       (unsigned)((ctrl2 >> 7) & 1u));
+}
+
 int bspEthPhyFixup(void)
 {
 	uint16_t id1 = 0, id2 = 0, omso = 0, ctrl2 = 0, bmcr = 0, omsoRst = 0;
@@ -346,6 +366,10 @@ int bspEthPhyRefix(void)
 		printk("ETH-PHY: refix done, autoneg restarted\r\n");
 		bspEthPhyDump("refix");
 	}
+
+	/* 无论是否改动，都清一次 CTRL2 里可能残留的 TX_DIS/REMOTE_LOOP。
+	 * 这两个位一旦为 1，PHY 既不收也不发，但链路/BMSR 看起来完全正常。*/
+	bspEthPhyNormalize();
 
 	return 0;
 }
@@ -992,6 +1016,7 @@ restore:
 	(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BIT(14)) | BIT(12) | BIT(9)));
 	k_msleep(30);
 	printk("ETH-LOOP: 已恢复 PHY 正常模式 (BMCR=0x%04X)\r\n", bmcr);
+	bspEthPhyNormalize();   /* 环回测试可能改动 CTRL2，一并归一化 */
 }
 
 #define ETH_LINKTEST_PEER "192.168.1.10"

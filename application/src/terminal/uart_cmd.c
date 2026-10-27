@@ -179,6 +179,7 @@ static void cmdHelp(void)
 		  "  ethtoggle <0|1|2|off>   - 0.5Hz square wave on TXEN/TXD0/TXD1 (meter at PHY)\r\n"
 		  "  ethpromisc <0|1>        - MAC receive-all (diagnose RX path)\r\n"
   "  ethrxpin [ms]           - sample PA7/PC4/PC5 to check PHY RX outputs\r\n"
+  "  phynorm                 - clear stray CTRL2 TX_DIS/REMOTE_LOOP\r\n"
   "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
 		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
@@ -1312,6 +1313,10 @@ static void uartCmdExecute(char *cmdline)
 		/* ethrxpin [ms] —— 采样 PA7/PC4/PC5 电平，判断 MCU 是否看得到 PHY 的接收输出 */
 		bspEthRxPinSample((args != NULL && args[0] >= '0' && args[0] <= '9')
 				  ? (uint32_t)(atoi(args)) : 2000u);
+	} else if (strcmp(cmd, "phynorm") == 0) {
+		/* phynorm —— 清掉 CTRL2 里残留的 Disable-TX / Remote-Loopback，
+		 * 诊断命令(ethloop/refclk/ethdata)之后 PHY 会既不收也不发，用这条恢复 */
+		bspEthPhyNormalize();
 	} else if (strcmp(cmd, "phydump") == 0) {
 		bspEthPhyDumpAll();
 	} else if (strcmp(cmd, "eth10m") == 0) {
