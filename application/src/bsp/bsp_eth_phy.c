@@ -582,11 +582,13 @@ void bspEthRxPinSample(uint32_t ms)
 	__HAL_RCC_GPIOA_CLK_ENABLE();
 	__HAL_RCC_GPIOC_CLK_ENABLE();
 
-	/* 输入、无上下拉（板上已有外部上拉）*/
+	/* 输入 + **内部上拉**：用于区分"PHY 主动驱动"与"线悬空/断开"。
+	 *   - 线通：PHY 推挽输出盖过上拉 -> 读到 PHY 的真实电平
+	 *   - 线断：上拉拉高 -> 读到高电平 */
 	GPIOA->MODER = (pa7_moder & ~pa7_m);
 	GPIOC->MODER = (pc_moder & ~(pc4_m | pc5_m));
-	GPIOA->PUPDR = (pa7_pupd & ~pa7_m);
-	GPIOC->PUPDR = (pc_pupd & ~(pc4_m | pc5_m));
+	GPIOA->PUPDR = (pa7_pupd & ~pa7_m) | (1u << 14);          /* PA7 上拉 */
+	GPIOC->PUPDR = (pc_pupd & ~(pc4_m | pc5_m)) | (1u << 8) | (1u << 10);
 	k_busy_wait(50);
 
 	last_crs = (GPIOA->IDR >> 7) & 1u;
@@ -621,8 +623,10 @@ void bspEthRxPinSample(uint32_t ms)
 	printk("ETHRX: RXD0(PC4): 跳变=%u 高=%u%%   RXD1(PC5): 跳变=%u 高=%u%%\r\n",
 	       (unsigned)chg_d0, (unsigned)(n ? (hi_d0 * 100u) / n : 0u),
 	       (unsigned)chg_d1, (unsigned)(n ? (hi_d1 * 100u) / n : 0u));
-	printk("ETHRX: 判读：CRS_DV 跳变>0 => MCU 看得到 PHY 输出（问题在 MAC 内部）\r\n");
-	printk("ETHRX:       CRS_DV 跳变=0 且高=0%% => PHY 没在驱动 CRS_DV（或被 LED 拉死）\r\n");
+	printk("ETHRX: 判读（采样时已打开内部上拉）：\r\n");
+	printk("ETHRX:   跳变>0                => MCU 看得到 PHY 输出，信号正常\r\n");
+	printk("ETHRX:   跳变=0 且高=0%%       => PHY 主动驱动低（线通，只是没有帧）\r\n");
+	printk("ETHRX:   跳变=0 且高=100%%     => 线悬空/断开（上拉生效，PHY 没驱动）<== 走线问题\r\n");
 }
 
 void bspEthMacLoopbackSelfTest(void)
