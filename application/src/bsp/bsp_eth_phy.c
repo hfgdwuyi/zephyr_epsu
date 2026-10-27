@@ -630,6 +630,107 @@ void bspEthRxPinSample(uint32_t ms)
 	printk("ETHRX2 0/0%%=被PHY驱动低(线通)  0/100%%=悬空(线断)  >0=有信号\r\n");
 }
 
+/* PHY 内部环回 + 同时采样 RMII 接收引脚。
+ * 原理：把 PHY 置为内部环回（BMCR bit14），此时 MAC 发出的帧在 PHY 内部折返到
+ * 接收侧，PHY 应该在 CRS_DV/RXD[1:0] 上输出这些帧。采样期间 RX 三脚切成 GPIO
+ * 输入（因此 MAC 自己不收，但发送照常），统计跳变与高电平比例：
+ *   有跳变  => PHY 的 RX->RMII 输出通路是好的，问题在外部帧进不来（磁性/MDI）
+ *   无跳变  => PHY 内部 RX 解码/输出坏了，只能换 PHY
+ * 结束后恢复 BMCR 与 AF11。*/
+void bspEthLoopbackRxPinTest(uint32_t ms)
+{
+	uint16_t bmcr = 0;
+	uint32_t pa7_m = (3u << 14), pc4_m = (3u << 8), pc5_m = (3u << 10);
+	uint32_t pa7_moder = GPIOA->MODER, pc_moder = GPIOC->MODER;
+	uint32_t pa7_afr = GPIOA->AFR[0], pc_afr = GPIOC->AFR[0];
+	uint32_t pa7_pupd = GPIOA->PUPDR, pc_pupd = GPIOC->PUPDR;
+	uint32_t n = 0, sent = 0;
+	uint32_t chg_crs = 0, chg_d0 = 0, chg_d1 = 0, hi_crs = 0, hi_d0 = 0, hi_d1 = 0;
+	uint32_t last_crs, last_d0, last_d1;
+	int fd;
+
+	if (phyRd(REG_BMCR, &bmcr) != 0) {
+		printk("ETHLOOPS: BMCR 读失败\r\n");
+		return;
+	}
+
+	/* 置 PHY 内部环回 */
+	(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BMCR_RESET) | BIT(14)));
+	k_msleep(50);
+	printk("ETHLOOPS: PHY 内部环回已打开，开始发帧并采样 RX 引脚 %u ms\r\n", (unsigned)ms);
+
+	/* RX 三脚切成输入（无上下拉：PHY 若在驱动会盖过一切）*/
+	__HAL_RCC_GPIOA_CLK_ENABLE();
+	__HAL_RCC_GPIOC_CLK_ENABLE();
+	GPIOA->MODER = (pa7_moder & ~pa7_m);
+	GPIOC->MODER = (pc_moder & ~(pc4_m | pc5_m));
+	GPIOA->PUPDR = (pa7_pupd & ~pa7_m);
+	GPIOC->PUPDR = (pc_pupd & ~(pc4_m | pc5_m));
+	k_busy_wait(50);
+
+	last_crs = (GPIOA->IDR >> 7) & 1u;
+	last_d0  = (GPIOC->IDR >> 4) & 1u;
+	last_d1  = (GPIOC->IDR >> 5) & 1u;
+
+	/* 发帧用的 socket（只发不收）*/
+	fd = zsock_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (fd >= 0) {
+		int on = 1;
+		struct sockaddr_in bcast = { .sin_family = AF_INET, .sin_port = htons(9) };
+
+		(void)zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &on, sizeof(on));
+		bcast.sin_addr.s4_addr32[0] = 0xFFFFFFFFu;
+
+		for (uint32_t i = 0; i < ms * 500u; i++) {
+			uint32_t c = (GPIOA->IDR >> 7) & 1u;
+			uint32_t d0 = (GPIOC->IDR >> 4) & 1u;
+			uint32_t d1 = (GPIOC->IDR >> 5) & 1u;
+
+			if (c != last_crs) { chg_crs++; last_crs = c; }
+			if (d0 != last_d0) { chg_d0++; last_d0 = d0; }
+			if (d1 != last_d1) { chg_d1++; last_d1 = d1; }
+			hi_crs += c; hi_d0 += d0; hi_d1 += d1;
+			n++;
+
+			/* 每 ~20ms 发一帧，让 PHY 的接收侧持续有活动 */
+			if ((i % 10000u) == 0u) {
+				static const char pl[] = "ETHLOOPS-loopback-frame";
+
+				if (zsock_sendto(fd, pl, sizeof(pl), 0,
+						 (struct sockaddr *)&bcast, sizeof(bcast)) > 0) {
+					sent++;
+				}
+			}
+			if ((i & 0x3FFu) == 0u) {
+				bspWtdgFeed();
+			}
+		}
+		zsock_close(fd);
+	}
+
+	/* 恢复引脚与 PHY */
+	GPIOA->MODER = pa7_moder | pa7_m;
+	GPIOC->MODER = pc_moder | (pc4_m | pc5_m);
+	GPIOA->AFR[0] = pa7_afr;
+	GPIOC->AFR[0] = pc_afr;
+	GPIOA->PUPDR = pa7_pupd;
+	GPIOC->PUPDR = pc_pupd;
+	(void)phyWr(REG_BMCR, (uint16_t)((bmcr & ~BIT(14)) | BIT(12) | BIT(9)));
+	k_msleep(30);
+	bspEthPhyNormalize();
+
+	for (int rep = 0; rep < 3; rep++) {
+		printk("ETHLOOPS2 sent:%u CRS:%u/%u%% D0:%u/%u%% D1:%u/%u%%\r\n",
+		       (unsigned)sent,
+		       (unsigned)chg_crs, (unsigned)(n ? (hi_crs * 100u) / n : 0u),
+		       (unsigned)chg_d0, (unsigned)(n ? (hi_d0 * 100u) / n : 0u),
+		       (unsigned)chg_d1, (unsigned)(n ? (hi_d1 * 100u) / n : 0u));
+		k_msleep(30);
+	}
+	printk("ETHLOOPS2 有跳变 => PHY 的 RX->RMII 输出正常（问题在外部帧/磁性）\r\n");
+	printk("ETHLOOPS2 全 0   => PHY 内部 RX 输出坏（换 PHY）\r\n");
+}
+
 void bspEthMacLoopbackSelfTest(void)
 {
 	static const char payload[] = "macloopback";
