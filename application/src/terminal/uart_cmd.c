@@ -1321,8 +1321,8 @@ static void uartCmdExecute(char *cmdline)
 	} else if (strcmp(cmd, "ethloopsample") == 0) {
 		/* ethloopsample [ms] —— PHY 内部环回 + 采样 RX 引脚：
 		 * 判断"PHY 的 RX->RMII 输出"是否工作，区分 PHY 故障与外部帧进不来 */
-		bspEthLoopbackRxPinTest((args != NULL && args[0] >= '0' && args[0] <= '9')
-					? (uint32_t)(atoi(args)) : 2000u);
+		bspEthLoopbackRxPinTestStart((args != NULL && args[0] >= '0' && args[0] <= '9')
+					     ? (uint32_t)(atoi(args)) : 2000u);
 	} else if (strcmp(cmd, "phydump") == 0) {
 		bspEthPhyDumpAll();
 	} else if (strcmp(cmd, "eth10m") == 0) {

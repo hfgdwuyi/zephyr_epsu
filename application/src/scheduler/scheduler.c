@@ -208,7 +208,7 @@ static void termThreadFn(void *p1, void *p2, void *p3)
  * serviced here on a dedicated 10 ms thread, decoupled from the slow
  * terminal print thread. */
 
-#define CMD_STACK_SZ  1024
+#define CMD_STACK_SZ  2048   /* 含 socket 类命令(ethmmc/macloop 等)，1KB 会栈溢出 */
 #define CMD_PRIO      5
 #define CMD_POLL_MS   10
 

@@ -637,6 +637,24 @@ void bspEthRxPinSample(uint32_t ms)
  *   有跳变  => PHY 的 RX->RMII 输出通路是好的，问题在外部帧进不来（磁性/MDI）
  *   无跳变  => PHY 内部 RX 解码/输出坏了，只能换 PHY
  * 结束后恢复 BMCR 与 AF11。*/
+/* 独立线程跑环回+采样：命令线程栈只有 1~2KB，socket + 采样会溢出 */
+static K_THREAD_STACK_DEFINE(ethLoopSampleStack, 3072);
+static struct k_thread ethLoopSampleThread;
+
+static void ethLoopSampleThreadFn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2); ARG_UNUSED(p3);
+	bspEthLoopbackRxPinTest((uint32_t)(uintptr_t)p1);
+}
+
+void bspEthLoopbackRxPinTestStart(uint32_t ms)
+{
+	k_thread_create(&ethLoopSampleThread, ethLoopSampleStack,
+			K_THREAD_STACK_SIZEOF(ethLoopSampleStack),
+			ethLoopSampleThreadFn, (void *)(uintptr_t)ms, NULL, NULL,
+			6, 0, K_NO_WAIT);
+}
+
 void bspEthLoopbackRxPinTest(uint32_t ms)
 {
 	uint16_t bmcr = 0;
