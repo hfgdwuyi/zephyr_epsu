@@ -552,6 +552,29 @@ static void cmdNetInfo(void)
 		uint32_t rdl = eth->DMACRDLAR;
 		uint32_t maccr = eth->MACCR;
 
+		/* 逐项核对 MAC 的关键配置，与 ST 官方 HAL / 参考工程对照 */
+		printk("MACCFG: MACCR=0x%08X (FES=%u=100M DM=%u=full TE=%u RE=%u LM=%u CST=%u ACS=%u)\r\n",
+		       (unsigned int)maccr,
+		       (unsigned)((maccr >> 14) & 1u),   /* FES 1=100M */
+		       (unsigned)((maccr >> 13) & 1u),   /* DM  1=full duplex */
+		       (unsigned)((maccr >> 1) & 1u),
+		       (unsigned)(maccr & 1u),
+		       (unsigned)((maccr >> 12) & 1u),
+		       (unsigned)((maccr >> 25) & 1u),   /* CST: CRC 剥离 */
+		       (unsigned)((maccr >> 20) & 1u));  /* ACS: 自动填充 */
+		printk("MACCFG: MACPFR=0x%08X (PR=%u RA=%u DBF=%u PM=%u DAIF=%u)\r\n",
+		       (unsigned int)eth->MACPFR,
+		       (unsigned)(eth->MACPFR & 1u),               /* PR 混杂 */
+		       (unsigned)((eth->MACPFR >> 31) & 1u),       /* RA 全收 */
+		       (unsigned)((eth->MACPFR >> 5) & 1u),        /* DBF 禁广播 */
+		       (unsigned)((eth->MACPFR >> 4) & 1u),        /* PM 全组播 */
+		       (unsigned)((eth->MACPFR >> 3) & 1u));       /* DAIF */
+		printk("MACCFG: DMACRCR=0x%08X (ST=%u RBSZ=%u) DMACTCR=0x%08X (ST=%u TQS=%u)\r\n",
+		       (unsigned int)eth->DMACRCR, (unsigned)(eth->DMACRCR & 1u),
+		       (unsigned)((eth->DMACRCR >> 1) & 0x3FFFu),
+		       (unsigned int)eth->DMACTCR, (unsigned)(eth->DMACTCR & 1u),
+		       (unsigned)((eth->DMACTCR >> 16) & 0xFu));
+
 		printk("RXCH: MACCR.RE=%u TE=%u LM=%u | DMACRDLAR=0x%08X DMACRDR=0x%08X DMASR=0x%08X\r\n",
 		       (unsigned)(maccr & 1u), (unsigned)((maccr >> 1) & 1u),
 		       (unsigned)((maccr >> 12) & 1u),
