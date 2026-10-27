@@ -181,6 +181,7 @@ static void cmdHelp(void)
   "  ethrxpin [ms]           - sample PA7/PC4/PC5 to check PHY RX outputs\r\n"
   "  phynorm                 - clear stray CTRL2 TX_DIS/REMOTE_LOOP\r\n"
   "  ethloopsample [ms]      - PHY loopback + sample RX pins (locate RX fault)\r\n"
+  "  ethanalloop [ms]        - remote(analog) loopback: verify MDI RX+TX\r\n"
   "  phydump                 - dump all PHY registers 0x00-0x1F\r\n"
 		  "  eth10m | eth100m        - force 10BASE-T / restore 10-100 autoneg\r\n"
 		  "  refclk <0|1>            - temporary CTRL2.bit7 (REF_CLK out=100MHz, diag only)\r\n"
@@ -1323,6 +1324,10 @@ static void uartCmdExecute(char *cmdline)
 		 * 判断"PHY 的 RX->RMII 输出"是否工作，区分 PHY 故障与外部帧进不来 */
 		bspEthLoopbackRxPinTestStart((args != NULL && args[0] >= '0' && args[0] <= '9')
 					     ? (uint32_t)(atoi(args)) : 2000u);
+	} else if (strcmp(cmd, "ethanalloop") == 0) {
+		/* ethanalloop [ms] —— 远端(模拟)环回：验证 PHY 的 MDI 接收+发送通路 */
+		bspEthAnalogLoopbackTest((args != NULL && args[0] >= '0' && args[0] <= '9')
+					 ? (uint32_t)(atoi(args)) : 5000u);
 	} else if (strcmp(cmd, "phydump") == 0) {
 		bspEthPhyDumpAll();
 	} else if (strcmp(cmd, "eth10m") == 0) {

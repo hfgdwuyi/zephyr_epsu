@@ -655,6 +655,37 @@ void bspEthLoopbackRxPinTestStart(uint32_t ms)
 			6, 0, K_NO_WAIT);
 }
 
+/* 远端(模拟)环回：CTRL2(0x1F) bit2 = 1。
+ * 手册：1 = Remote (analog) loopback is enabled —— 把从网线收到的数据在模拟侧
+ * 直接回环到发送侧，因此对端(Mac)应该能收到自己刚发出的帧。
+ * 用途：验证 PHY 的 MDI 接收 + 发送通路是否正常（不涉及 RMII/解码后的输出）。*/
+void bspEthAnalogLoopbackTest(uint32_t ms)
+{
+	uint16_t ctrl2 = 0;
+
+	if (phyRd(0x1F, &ctrl2) != 0) {
+		printk("ETHALOOP: CTRL2 读失败\r\n");
+		return;
+	}
+	(void)phyWr(0x1F, (uint16_t)(ctrl2 | BIT(2)));
+	k_msleep(20);
+	(void)phyRd(0x1F, &ctrl2);
+	printk("ETHALOOP: 远端模拟环回已打开 %u ms（CTRL2=0x%04X RMT_LOOP=%u）\r\n",
+	       (unsigned)ms, ctrl2, (unsigned)((ctrl2 >> 2) & 1u));
+	printk("ETHALOOP: 请在 Mac 上持续 ping，并对比 netstat -i -I en8 的 Ipkts\r\n");
+
+	for (uint32_t i = 0; i < ms / 100u; i++) {
+		k_msleep(100);
+		bspWtdgFeed();
+		max6703aFeed();
+		bspDoutUpdate();
+	}
+
+	(void)phyWr(0x1F, (uint16_t)(ctrl2 & ~BIT(2)));
+	bspEthPhyNormalize();
+	printk("ETHALOOP: 已关闭模拟环回并归一化 CTRL2\r\n");
+}
+
 void bspEthLoopbackRxPinTest(uint32_t ms)
 {
 	uint16_t bmcr = 0;
