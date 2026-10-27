@@ -25,6 +25,8 @@
 
 #include "bsp_eth_phy.h"
 #include "bsp_wtdg.h"
+#include "bsp_dio.h"
+#include "max6703a.h"
 #include "uart_cmd.h"
 
 #define PHY_ADDR 0x00
