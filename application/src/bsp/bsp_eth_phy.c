@@ -618,15 +618,16 @@ void bspEthRxPinSample(uint32_t ms)
 	GPIOA->PUPDR = pa7_pupd;
 	GPIOC->PUPDR = pc_pupd;
 
-	printk("ETHRX: 样本=%u  CRS_DV(PA7): 跳变=%u 高电平比例=%u%%\r\n",
-	       (unsigned)n, (unsigned)chg_crs, (unsigned)(n ? (hi_crs * 100u) / n : 0u));
-	printk("ETHRX: RXD0(PC4): 跳变=%u 高=%u%%   RXD1(PC5): 跳变=%u 高=%u%%\r\n",
-	       (unsigned)chg_d0, (unsigned)(n ? (hi_d0 * 100u) / n : 0u),
-	       (unsigned)chg_d1, (unsigned)(n ? (hi_d1 * 100u) / n : 0u));
-	printk("ETHRX: 判读（采样时已打开内部上拉）：\r\n");
-	printk("ETHRX:   跳变>0                => MCU 看得到 PHY 输出，信号正常\r\n");
-	printk("ETHRX:   跳变=0 且高=0%%       => PHY 主动驱动低（线通，只是没有帧）\r\n");
-	printk("ETHRX:   跳变=0 且高=100%%     => 线悬空/断开（上拉生效，PHY 没驱动）<== 走线问题\r\n");
+	/* 紧凑单行 + 重复 3 次：串口日志容易被其它线程的 printk 打断，重复可提高成功率 */
+	for (int rep = 0; rep < 3; rep++) {
+		printk("ETHRX2 CRS:%u/%u%% D0:%u/%u%% D1:%u/%u%%\r\n",
+		       (unsigned)chg_crs, (unsigned)(n ? (hi_crs * 100u) / n : 0u),
+		       (unsigned)chg_d0, (unsigned)(n ? (hi_d0 * 100u) / n : 0u),
+		       (unsigned)chg_d1, (unsigned)(n ? (hi_d1 * 100u) / n : 0u));
+		k_msleep(30);
+	}
+	printk("ETHRX2 格式: 引脚:跳变次数/高电平百分比   (采样时内部上拉已开)\r\n");
+	printk("ETHRX2 0/0%%=被PHY驱动低(线通)  0/100%%=悬空(线断)  >0=有信号\r\n");
 }
 
 void bspEthMacLoopbackSelfTest(void)
