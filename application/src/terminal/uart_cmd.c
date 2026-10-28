@@ -1031,23 +1031,34 @@ static void qspi_cmd_read(uint8_t instr, uint8_t *out, int n, bool quad)
 	printk("QSPI-RAW: WR DCR=0x%08X -> RD 0x%08X %s\r\n",
 	       (unsigned)dcr_wr, (unsigned)dcr_rd,
 	       (dcr_rd == dcr_wr) ? "OK(写入生效)" : "<- 写入无效!");
-	QSPI_FCR = 0x1Fu;
+	QSPI_FCR = 0x1Fu;                       /* 清 TEF/TCF/FTF/SMF/TOF */
+	QSPI_AR = 0;
 	QSPI_DLR = (uint32_t)(n - 1);
 	QSPI_CCR = (uint32_t)instr | (1u << 8) | (1u << 26);  /* IMODE=1(单线) FMODE=1(间接读) */
-	QSPI_AR = 0;
+
+	uint32_t sr_now = QSPI_SR;              /* 写 CCR 后立即读 */
+
+	/* 等 TCF(bit1)=传输完成 或 TEF(bit0)=传输错误，而不是只等 FTF */
+	uint32_t spins = 0;
+	while (!(QSPI_SR & ((1u << 1) | (1u << 0))) && spins < 200000u) {
+		spins++;
+		if ((spins & 0x3FFFu) == 0u) { bspWtdgFeed(); }
+	}
+	uint32_t sr_wait = QSPI_SR;
+
+	printk("QSPI-RAW: SR(立即)=0x%08X SR(等待后)=0x%08X spins=%u TEF=%u TCF=%u FTF=%u BUSY=%u\r\n",
+	       (unsigned)sr_now, (unsigned)sr_wait, (unsigned)spins,
+	       (unsigned)(sr_wait & 1u), (unsigned)((sr_wait >> 1) & 1u),
+	       (unsigned)((sr_wait >> 2) & 1u), (unsigned)((sr_wait >> 5) & 1u));
+
+	if (!(sr_wait & ((1u << 1) | (1u << 2)))) {
+		out[0] = 0xEE;
+		for (int i = 1; i < n; i++) { out[i] = 0; }
+		return;
+	}
 
 	for (int i = 0; i < n; i++) {
-		uint32_t spins = 0;
-		/* 最多约 100ms，且期间喂狗：QSPI 正常时几十微秒就完成，
-		 * 若一直不完成说明器件/配置有问题，不能让自旋拖到看门狗超时 */
-		while (!(QSPI_SR & (1u << 2)) && spins < 200000u) {
-			spins++;
-			if ((spins & 0x3FFFu) == 0u) { bspWtdgFeed(); }
-		}
-		if (!(QSPI_SR & (1u << 2))) {
-			out[i] = 0xEE;     /* 标记：等待 FTF 超时 */
-			break;
-		}
+		/* 有数据就读；FTF 未置也读一次，避免时序判断错误 */
 		out[i] = (uint8_t)(QSPI_DR & 0xFF);
 	}
 	for (uint32_t w = 0; w < 200000u && (QSPI_SR & (1u << 5)); w++) {
