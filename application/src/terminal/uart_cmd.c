@@ -1090,6 +1090,18 @@ static void cmdQspiProbe(void)
 		printk("QSPI-RAW: 引脚已手动配置 PF6-10=AF9, PG6=AF10\r\n");
 	}
 
+	/* 检查 QUADSPI 的外设时钟源与复位状态 */
+	{
+		volatile uint32_t *d1ccipr  = (volatile uint32_t *)0x58024454UL;
+		volatile uint32_t *ahb3rstr = (volatile uint32_t *)0x5802447CUL;
+		volatile uint32_t *ahb3enr  = (volatile uint32_t *)0x580244D4UL;
+
+		printk("QSPI-RAW: D1CCIPR=0x%08X (QSPISEL=%u) AHB3RSTR=0x%08X (QSPIRST=%u) AHB3ENR=0x%08X (QSPIEN=%u)\r\n",
+		       (unsigned)*d1ccipr, (unsigned)((*d1ccipr >> 4) & 3u),
+		       (unsigned)*ahb3rstr, (unsigned)((*ahb3rstr >> 14) & 1u),
+		       (unsigned)*ahb3enr, (unsigned)((*ahb3enr >> 14) & 1u));
+	}
+
 	printk("QSPI-RAW: CR=0x%08X DCR=0x%08X SR=0x%08X\r\n",
 	       (unsigned)QSPI_CR, (unsigned)QSPI_DCR, (unsigned)QSPI_SR);
 
