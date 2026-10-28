@@ -50,6 +50,7 @@
 /* BSP */
 #include "bsp_ain.h"
 #include <zephyr/drivers/flash.h>
+#include <zephyr/storage/flash_map.h>
 #include <zephyr/irq.h>
 #include "bsp_dio.h"
 #include "bsp_aout.h"
@@ -175,6 +176,7 @@ static void cmdHelp(void)
   "  i2csum <b> <a> <start> <len> - read span and print checksum\r\n"
   "  qspibp                   - bit-bang SPI JEDEC read (use when IO0/IO1 reversed)\r\n"
   "  qspiprobe                - raw QUADSPI: read JEDEC ID bypassing driver\r\n"
+  "  flashtest                - erase/write/read-verify storage partition\r\n"
   "  flashinfo                - QSPI NOR: JEDEC ID + first bytes\r\n"
   "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
@@ -1136,6 +1138,53 @@ static void cmdQspiBitBang(void)
 	printk("QSPIBP: 判读 9D/EF/C2 开头=器件正常（接线反了但能用软件读）\r\n");
 }
 
+/* ---- flashtest：在 storage 分区做 擦除→写入→回读比对 ---- */
+static void cmdFlashTest(void)
+{
+	const struct device *dev = FIXED_PARTITION_DEVICE(storage_partition);
+	off_t off = FIXED_PARTITION_OFFSET(storage_partition);
+	size_t part_sz = FIXED_PARTITION_SIZE(storage_partition);
+	uint8_t wbuf[256], rbuf[256];
+	int i, rc, bad = 0;
+
+	if (!device_is_ready(dev)) {
+		uartTxStr("ERR flash not ready\r\n");
+		return;
+	}
+	printk("FLASHTEST: part off=0x%llX size=0x%zX\r\n",
+	       (unsigned long long)off, part_sz);
+
+	/* 擦除 4KB（一个扇区）*/
+	rc = flash_erase(dev, off, 4096);
+	printk("FLASHTEST: erase rc=%d\r\n", rc);
+	if (rc) { return; }
+
+	/* 写 256 字节递变图样 */
+	for (i = 0; i < (int)sizeof(wbuf); i++) {
+		wbuf[i] = (uint8_t)(i ^ 0xA5);
+	}
+	rc = flash_write(dev, off, wbuf, sizeof(wbuf));
+	printk("FLASHTEST: write rc=%d\r\n", rc);
+	if (rc) { return; }
+
+	/* 回读比对 */
+	memset(rbuf, 0, sizeof(rbuf));
+	rc = flash_read(dev, off, rbuf, sizeof(rbuf));
+	printk("FLASHTEST: read rc=%d\r\n", rc);
+	if (rc) { return; }
+
+	for (i = 0; i < (int)sizeof(wbuf); i++) {
+		if (wbuf[i] != rbuf[i]) { bad++; }
+	}
+	printk("FLASHTEST: 比对 %s (mismatch=%d)\r\n", bad ? "FAIL" : "PASS", bad);
+	if (bad) {
+		printk("FLASHTEST: 期望[0..7]=%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+		       wbuf[0], wbuf[1], wbuf[2], wbuf[3], wbuf[4], wbuf[5], wbuf[6], wbuf[7]);
+		printk("FLASHTEST: 实际[0..7]=%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+		       rbuf[0], rbuf[1], rbuf[2], rbuf[3], rbuf[4], rbuf[5], rbuf[6], rbuf[7]);
+	}
+}
+
 static void cmdQspiProbe(void)
 {
 	uint8_t id1[3] = { 0 }, id2[3] = { 0 };
@@ -1711,6 +1760,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
+	} else if (strcmp(cmd, "flashtest") == 0) {
+		cmdFlashTest();
 	} else if (strcmp(cmd, "qspibp") == 0) {
 		cmdQspiBitBang();
 	} else if (strcmp(cmd, "qspiprobe") == 0) {
