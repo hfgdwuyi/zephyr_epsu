@@ -1038,7 +1038,7 @@ static void cmdQspiProbe(void)
 	uint8_t id1[3] = { 0 }, id2[3] = { 0 };
 	volatile uint32_t *rcc_ahb3 = (volatile uint32_t *)0x580244D4UL;
 
-	*rcc_ahb3 |= (1u << 8);                /* QSPI 时钟 */
+	*rcc_ahb3 |= (1u << 14);               /* QSPI 时钟（RCC_AHB3ENR.QSPIEN = bit14）*/
 
 	printk("QSPI-RAW: CR=0x%08X DCR=0x%08X SR=0x%08X\r\n",
 	       (unsigned)QSPI_CR, (unsigned)QSPI_DCR, (unsigned)QSPI_SR);
