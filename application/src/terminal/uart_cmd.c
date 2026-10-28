@@ -168,7 +168,10 @@ static void cmdHelp(void)
 		  "  getdin                  - read DIN bitmap\r\n"
 		  "  ain [raw]               - read all ADC channels (all by default)\r\n"
 		  "  temp                    - read TMP75 temperature (I2C1 0x48)\r\n"
-		  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
+		  "  i2cwrite <b> <a> <r> <hex...> - write bytes to I2C device\r\n"
+  "  i2cfill <b> <a> <start> <len> <v> - page-safe fill (EEPROM)\r\n"
+  "  i2csum <b> <a> <start> <len> - read span and print checksum\r\n"
+  "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
 		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
 		  "  netinfo                 - Ethernet/MAC status + registers\r\n"
@@ -880,6 +883,118 @@ static void cmdI2cScan(const char *args)
  *   i2cread 3 0x50          -> plain read (command-style device)
  *   i2cread 3 0x50 0x00 4   -> read 4 bytes from register 0x00
  * All arguments are hex except the bus number; len defaults to 2, max 32. */
+/* ---- i2cwrite <bus> <addr> <reg> <hex...>：写若干字节 ---- */
+static void cmdI2cWrite(const char *args)
+{
+	char *save = NULL;
+	const char *tok = strtok_r((char *)args, " \t", &save);
+	uint8_t buf[32];
+	int n = 0;
+
+	if (tok == NULL) { uartTxStr("ERR usage: i2cwrite <bus> <addr> <reg> <hex...>\r\n"); return; }
+	long bus = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long addr = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long reg = strtol(tok, NULL, 0);
+
+	while ((tok = strtok_r(NULL, " \t", &save)) != NULL && n < (int)sizeof(buf)) {
+		buf[n++] = (uint8_t)strtol(tok, NULL, 16);
+	}
+	if (n == 0) { uartTxStr("ERR no data bytes\r\n"); return; }
+
+	const struct device *dev = i2cBusByNum(bus);
+	if (dev == NULL || !device_is_ready(dev)) { uartTxStr("ERR bus not ready\r\n"); return; }
+
+	int rc = i2c_burst_write(dev, (uint8_t)addr, (uint8_t)reg, buf, (uint32_t)n);
+	printk("WRITE bus%ld 0x%02lX[0x%02lX] %d bytes rc=%d\r\n", bus, addr, reg, n, rc);
+}
+
+/* ---- i2cfill <bus> <addr> <start> <len> <byte>：按 8 字节页写满一段 ---- */
+static void cmdI2cFill(const char *args)
+{
+	char *save = NULL;
+	const char *tok = strtok_r((char *)args, " \t", &save);
+	uint8_t buf[8];
+
+	if (tok == NULL) { uartTxStr("ERR usage: i2cfill <bus> <addr> <start> <len> <byte>\r\n"); return; }
+	long bus = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long addr = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long start = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long len = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	uint8_t val = (uint8_t)strtol(tok, NULL, 16);
+
+	const struct device *dev = i2cBusByNum(bus);
+	if (dev == NULL || !device_is_ready(dev)) { uartTxStr("ERR bus not ready\r\n"); return; }
+	if (len <= 0) { uartTxStr("ERR len\r\n"); return; }
+
+	int errs = 0;
+	for (long off = 0; off < len; off += 8) {
+		long chunk = (len - off > 8) ? 8 : (len - off);
+		long reg = start + off;
+
+		for (int i = 0; i < chunk; i++) { buf[i] = val; }
+		/* 页内地址必须按 8 字节对齐，避免 EEPROM 页回卷 */
+		long aligned_reg = reg & ~7L;
+		int skip = (int)(reg - aligned_reg);
+		uint8_t page[8];
+
+		memset(page, 0xFF, sizeof(page));
+		for (int i = 0; i < chunk; i++) { page[skip + i] = val; }
+		int rc = i2c_burst_write(dev, (uint8_t)addr, (uint8_t)aligned_reg,
+					 page, (skip + chunk <= 8) ? (uint32_t)(skip + chunk) : 8u);
+		if (rc != 0) { errs++; }
+		k_msleep(6);   /* EEPROM 写周期 */
+		if (off != 0 && (off % 512) == 0) { bspWtdgFeed(); }
+	}
+	printk("FILL bus%ld 0x%02lX start=0x%02lX len=%ld val=0x%02X errs=%d\r\n",
+	       bus, addr, start, len, val, errs);
+}
+
+/* ---- i2csum <bus> <addr> <start> <len>：读整段并打印校验和 ---- */
+static void cmdI2cSum(const char *args)
+{
+	char *save = NULL;
+	const char *tok = strtok_r((char *)args, " \t", &save);
+	uint8_t buf[32];
+
+	if (tok == NULL) { uartTxStr("ERR usage: i2csum <bus> <addr> <start> <len>\r\n"); return; }
+	long bus = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long addr = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long start = strtol(tok, NULL, 0);
+	if ((tok = strtok_r(NULL, " \t", &save)) == NULL) { uartTxStr("ERR usage\r\n"); return; }
+	long len = strtol(tok, NULL, 0);
+
+	const struct device *dev = i2cBusByNum(bus);
+	if (dev == NULL || !device_is_ready(dev)) { uartTxStr("ERR bus not ready\r\n"); return; }
+	if (len <= 0) { uartTxStr("ERR len\r\n"); return; }
+
+	uint32_t sum = 0, cnt = 0;
+	int errs = 0, first_ff = 1;
+
+	for (long off = 0; off < len; off += 32) {
+		uint32_t chunk = (uint32_t)((len - off > 32) ? 32 : (len - off));
+		long reg = (start + off) & 0xFFFFL;
+		int rc = i2c_burst_read(dev, (uint8_t)addr, (uint8_t)(reg & 0xFF),
+					buf, chunk);
+		if (rc != 0) { errs++; continue; }
+		for (uint32_t i = 0; i < chunk; i++) {
+			sum += buf[i];
+			cnt++;
+			if (buf[i] != 0xFF) { first_ff = 0; }
+		}
+		if ((off & 0x3FF) == 0) { bspWtdgFeed(); }
+	}
+	printk("SUM bus%ld 0x%02lX start=0x%02lX len=%ld read=%u sum=0x%08X allFF=%d errs=%d\r\n",
+	       bus, addr, start, len, cnt, sum, first_ff, errs);
+}
+
 static void cmdI2cRead(const char *args)
 {
 	char *save = NULL, *tok;
@@ -1372,6 +1487,12 @@ static void uartCmdExecute(char *cmdline)
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
+	} else if (strcmp(cmd, "i2cwrite") == 0) {
+		cmdI2cWrite(args);
+	} else if (strcmp(cmd, "i2cfill") == 0) {
+		cmdI2cFill(args);
+	} else if (strcmp(cmd, "i2csum") == 0) {
+		cmdI2cSum(args);
 	} else if (strcmp(cmd, "i2cread") == 0) {
 		cmdI2cRead(args);
 	} else {
