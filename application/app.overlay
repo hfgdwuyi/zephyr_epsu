@@ -232,9 +232,8 @@
                  &quadspi_bk1_io3_pf6
                  &quadspi_bk1_ncs_pg6>;
     pinctrl-names = "default";
-    /* 本板 QSPI NOR 读不到 SFDP（器件无响应），启动时会等待超时；
-     * 该器件当前未使用，禁用以缩短启动时间（外部看门狗窗口很紧）。*/
-    status = "disabled";
+    /* 重新使能：用于验证 64Mbit NOR（此前读 SFDP 失败，需实测确认器件/焊接）*/
+    status = "okay";
 
     is25lp064: qspi-nor-flash@0 {
         compatible = "st,stm32-qspi-nor";
@@ -244,9 +243,7 @@
         size = <DT_SIZE_M(64)>;            /* 64 Mbit = 8 MB */
         qspi-max-frequency = <50000000>;   /* part supports 133 MHz; 50 MHz here */
         spi-bus-width = <4>;
-        /* 本板 QSPI NOR 读不到 SFDP（器件无响应），启动时会等待超时；
-     * 该器件当前未使用，禁用以缩短启动时间（外部看门狗窗口很紧）。*/
-    status = "disabled";
+        status = "okay";
 
         partitions {
             compatible = "fixed-partitions";

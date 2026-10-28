@@ -49,6 +49,7 @@
 
 /* BSP */
 #include "bsp_ain.h"
+#include <zephyr/drivers/flash.h>
 #include "bsp_dio.h"
 #include "bsp_aout.h"
 #include "bsp_pwm.h"
@@ -171,6 +172,7 @@ static void cmdHelp(void)
 		  "  i2cwrite <b> <a> <r> <hex...> - write bytes to I2C device\r\n"
   "  i2cfill <b> <a> <start> <len> <v> - page-safe fill (EEPROM)\r\n"
   "  i2csum <b> <a> <start> <len> - read span and print checksum\r\n"
+  "  flashinfo                - QSPI NOR: JEDEC ID + first bytes\r\n"
   "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
 		  "  can [bus1|bus2|normal|loopback|listen|baud <rate>] - CANopen status/ctrl\r\n"
@@ -995,6 +997,29 @@ static void cmdI2cSum(const char *args)
 	       bus, addr, start, len, cnt, sum, first_ff, errs);
 }
 
+/* ---- flashinfo：读 QSPI NOR 的 JEDEC ID / 参数 / 前 16 字节 ---- */
+static void cmdFlashInfo(void)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(is25lp064));
+	const struct flash_parameters *p;
+	uint8_t buf[16];
+
+	if (!device_is_ready(dev)) {
+		uartTxStr("ERR QSPI flash not ready\r\n");
+		return;
+	}
+	p = flash_get_parameters(dev);
+	printk("FLASH: write_block=%u erase_value=0x%02X\r\n",
+	       (unsigned)p->write_block_size, p->erase_value);
+
+	int rc = flash_read(dev, 0, buf, sizeof(buf));
+	printk("FLASH: read(0,16) rc=%d data=", rc);
+	for (int i = 0; i < (int)sizeof(buf); i++) {
+		printk("%02X ", buf[i]);
+	}
+	printk("\r\n");
+}
+
 static void cmdI2cRead(const char *args)
 {
 	char *save = NULL, *tok;
@@ -1487,6 +1512,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
+	} else if (strcmp(cmd, "flashinfo") == 0) {
+		cmdFlashInfo();
 	} else if (strcmp(cmd, "i2cwrite") == 0) {
 		cmdI2cWrite(args);
 	} else if (strcmp(cmd, "i2cfill") == 0) {
