@@ -173,6 +173,7 @@ static void cmdHelp(void)
 		  "  i2cwrite <b> <a> <r> <hex...> - write bytes to I2C device\r\n"
   "  i2cfill <b> <a> <start> <len> <v> - page-safe fill (EEPROM)\r\n"
   "  i2csum <b> <a> <start> <len> - read span and print checksum\r\n"
+  "  qspibp                   - bit-bang SPI JEDEC read (use when IO0/IO1 reversed)\r\n"
   "  qspiprobe                - raw QUADSPI: read JEDEC ID bypassing driver\r\n"
   "  flashinfo                - QSPI NOR: JEDEC ID + first bytes\r\n"
   "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
@@ -1066,6 +1067,74 @@ static void qspi_cmd_read(uint8_t instr, uint8_t *out, int n, bool quad)
 	}
 }
 
+/* ---- qspibp：用软件模拟单线 SPI 读 JEDEC ID ----
+ * 用途：硬件上 IO0/IO1 接反时，QUADSPI 硬件无法交换引脚功能，
+ * 但用 GPIO 模拟 SPI 可以自由选择用哪根线收数据。
+ *   PF8 = flash 的 IO1（MCU 发命令用，因为接反了）
+ *   PF9 = flash 的 IO0（MCU 收数据用，因为接反了）
+ *   PF10 = CLK, PG6 = CS
+ */
+static void qspibp_delay(void)
+{
+	for (volatile int i = 0; i < 40; i++) { }
+}
+
+static void cmdQspiBitBang(void)
+{
+	volatile uint32_t *rcc_ahb4 = (volatile uint32_t *)0x580244E0UL;
+	volatile uint32_t *gpf = (volatile uint32_t *)0x58021400UL;
+	volatile uint32_t *gpg = (volatile uint32_t *)0x58021800UL;
+	uint8_t id[3] = { 0 };
+
+	*rcc_ahb4 |= (1u << 5) | (1u << 6);
+
+	/* 全切成 GPIO：PF8/PF10 输出、PF9 输入、PG6 输出 */
+	gpf[0] = (gpf[0] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((1u<<16)|(0u<<18)|(1u<<20));
+	gpf[2] |= (3u<<16)|(3u<<18)|(3u<<20);
+	gpf[3] = (gpf[3] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((2u<<16)|(0u<<18)|(0u<<20)); /* PF8 上拉, PF9 无 */
+	gpg[0] = (gpg[0] & ~(3u<<12)) | (1u<<12);   /* PG6 输出 */
+
+	uint32_t *gpf_odr = &gpf[5];   /* GPIOF ODR */
+	uint32_t *gpf_idr = &gpf[4];
+	uint32_t *gpg_odr = &gpg[5];
+
+	printk("QSPIBP: 软件模拟读 JEDEC ID（PF8=MOSI, PF9=MISO, PF10=CLK, PG6=CS）\r\n");
+
+	/* CS 低 */
+	*gpg_odr &= ~(1u << 6);
+	qspibp_delay();
+
+	/* 发 0x9F（MSB first），在 PF8 上 */
+	uint8_t cmd = 0x9F;
+	for (int b = 7; b >= 0; b--) {
+		if (cmd & (1u << b)) { *gpf_odr |= (1u << 8); } else { *gpf_odr &= ~(1u << 8); }
+		qspibp_delay();
+		*gpf_odr &= ~(1u << 10);     /* CLK 低 */
+		qspibp_delay();
+		*gpf_odr |= (1u << 10);      /* CLK 高（flash 在其上升沿采样）*/
+		qspibp_delay();
+	}
+	*gpf_odr &= ~(1u << 10);
+	qspibp_delay();
+
+	/* 读 3 字节，从 PF9（= flash 的 IO0）采样 */
+	for (int n = 0; n < 3; n++) {
+		uint8_t v = 0;
+		for (int b = 7; b >= 0; b--) {
+			*gpf_odr |= (1u << 10);      /* 上升沿，flash 输出下一位 */
+			qspibp_delay();
+			if (*gpf_idr & (1u << 9)) { v |= (uint8_t)(1u << b); }
+			*gpf_odr &= ~(1u << 10);
+			qspibp_delay();
+		}
+		id[n] = v;
+	}
+
+	*gpg_odr |= (1u << 6);               /* CS 高 */
+	printk("QSPIBP: JEDEC -> %02X %02X %02X\r\n", id[0], id[1], id[2]);
+	printk("QSPIBP: 判读 9D/EF/C2 开头=器件正常（接线反了但能用软件读）\r\n");
+}
+
 static void cmdQspiProbe(void)
 {
 	uint8_t id1[3] = { 0 }, id2[3] = { 0 };
@@ -1641,6 +1710,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
+	} else if (strcmp(cmd, "qspibp") == 0) {
+		cmdQspiBitBang();
 	} else if (strcmp(cmd, "qspiprobe") == 0) {
 		cmdQspiProbe();
 	} else if (strcmp(cmd, "flashinfo") == 0) {
