@@ -1017,9 +1017,20 @@ static void cmdI2cSum(const char *args)
 
 static void qspi_cmd_read(uint8_t instr, uint8_t *out, int n, bool quad)
 {
-	QSPI_CR &= ~1u;                       /* 先关闭重新配置 */
-	QSPI_DCR = (10u << 16) | (2u << 8) | 0u;   /* FSIZE=10(1M 地址位) , CSHT=2, CKMODE=0 */
-	QSPI_CR = (63u << 24) | (1u << 0);         /* 最大分频（最慢时钟）+ EN */
+	QSPI_CR &= ~1u;                            /* 先关闭重新配置 */
+	uint32_t dcr_wr = (10u << 16) | (2u << 8) | 0u;
+	uint32_t cr_wr  = (63u << 24) | (1u << 0); /* 最大分频（最慢时钟）+ EN */
+
+	QSPI_DCR = dcr_wr;
+	QSPI_CR  = cr_wr;
+
+	uint32_t cr_rd = QSPI_CR, dcr_rd = QSPI_DCR;
+	printk("QSPI-RAW: WR CR=0x%08X -> RD 0x%08X %s\r\n",
+	       (unsigned)cr_wr, (unsigned)cr_rd,
+	       (cr_rd == cr_wr) ? "OK(写入生效)" : "<- 写入无效!");
+	printk("QSPI-RAW: WR DCR=0x%08X -> RD 0x%08X %s\r\n",
+	       (unsigned)dcr_wr, (unsigned)dcr_rd,
+	       (dcr_rd == dcr_wr) ? "OK(写入生效)" : "<- 写入无效!");
 	QSPI_FCR = 0x1Fu;
 	QSPI_DLR = (uint32_t)(n - 1);
 	QSPI_CCR = (uint32_t)instr | (1u << 8) | (1u << 26);  /* IMODE=1(单线) FMODE=1(间接读) */
