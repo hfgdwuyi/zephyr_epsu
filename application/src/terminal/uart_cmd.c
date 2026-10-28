@@ -50,6 +50,7 @@
 /* BSP */
 #include "bsp_ain.h"
 #include <zephyr/drivers/flash.h>
+#include <zephyr/irq.h>
 #include "bsp_dio.h"
 #include "bsp_aout.h"
 #include "bsp_pwm.h"
@@ -172,6 +173,7 @@ static void cmdHelp(void)
 		  "  i2cwrite <b> <a> <r> <hex...> - write bytes to I2C device\r\n"
   "  i2cfill <b> <a> <start> <len> <v> - page-safe fill (EEPROM)\r\n"
   "  i2csum <b> <a> <start> <len> - read span and print checksum\r\n"
+  "  qspiprobe                - raw QUADSPI: read JEDEC ID bypassing driver\r\n"
   "  flashinfo                - QSPI NOR: JEDEC ID + first bytes\r\n"
   "  i2cscan [bus]           - scan I2C (bus 1|3, default both)\r\n"
 		  "  i2cread <bus> <a> [reg] [len] - read I2C slave (bus 1|3, hex addr/reg/len)\r\n"
@@ -998,6 +1000,60 @@ static void cmdI2cSum(const char *args)
 }
 
 /* ---- flashinfo：读 QSPI NOR 的 JEDEC ID / 参数 / 前 16 字节 ---- */
+/* ---- qspiprobe：裸寄存器操作 QUADSPI，读 JEDEC ID（绕开 Zephyr 驱动）----
+ * 目的：区分"驱动配置问题"与"器件真的不响应"。做了三件事：
+ *   1. 打印 QUADSPI 的 CR/DCR/SR
+ *   2. 发 0x9F 读 3 字节 JEDEC ID（单线，最低时钟）
+ *   3. 发 0xAB 退出深度掉电后再读一次 */
+#define QSPI_BASE   0x52005000UL
+#define QSPI_CR     (*(volatile uint32_t *)(QSPI_BASE + 0x00))
+#define QSPI_DCR    (*(volatile uint32_t *)(QSPI_BASE + 0x04))
+#define QSPI_SR     (*(volatile uint32_t *)(QSPI_BASE + 0x08))
+#define QSPI_FCR    (*(volatile uint32_t *)(QSPI_BASE + 0x0C))
+#define QSPI_DLR    (*(volatile uint32_t *)(QSPI_BASE + 0x10))
+#define QSPI_CCR    (*(volatile uint32_t *)(QSPI_BASE + 0x14))
+#define QSPI_AR     (*(volatile uint32_t *)(QSPI_BASE + 0x18))
+#define QSPI_DR     (*(volatile uint32_t *)(QSPI_BASE + 0x20))
+
+static void qspi_cmd_read(uint8_t instr, uint8_t *out, int n, bool quad)
+{
+	QSPI_CR &= ~1u;                       /* 先关闭重新配置 */
+	QSPI_DCR = (10u << 16) | (2u << 8) | 0u;   /* FSIZE=10(1M 地址位) , CSHT=2, CKMODE=0 */
+	QSPI_CR = (63u << 24) | (1u << 0);         /* 最大分频（最慢时钟）+ EN */
+	QSPI_FCR = 0x1Fu;
+	QSPI_DLR = (uint32_t)(n - 1);
+	QSPI_CCR = (uint32_t)instr | (1u << 8) | (1u << 26);  /* IMODE=1(单线) FMODE=1(间接读) */
+	QSPI_AR = 0;
+
+	for (int i = 0; i < n; i++) {
+		uint32_t spins = 0;
+		while (!(QSPI_SR & (1u << 2)) && spins < 2000000u) { spins++; }  /* FTF */
+		out[i] = (uint8_t)(QSPI_DR & 0xFF);
+	}
+	while (QSPI_SR & (1u << 5)) { }        /* BUSY */
+}
+
+static void cmdQspiProbe(void)
+{
+	uint8_t id1[3] = { 0 }, id2[3] = { 0 };
+	volatile uint32_t *rcc_ahb3 = (volatile uint32_t *)0x580244D4UL;
+
+	*rcc_ahb3 |= (1u << 8);                /* QSPI 时钟 */
+
+	printk("QSPI-RAW: CR=0x%08X DCR=0x%08X SR=0x%08X\r\n",
+	       (unsigned)QSPI_CR, (unsigned)QSPI_DCR, (unsigned)QSPI_SR);
+
+	qspi_cmd_read(0x9F, id1, 3, false);
+	printk("QSPI-RAW: 0x9F(JEDEC) -> %02X %02X %02X\r\n", id1[0], id1[1], id1[2]);
+
+	qspi_cmd_read(0xAB, id2, 1, false);    /* 退出深度掉电 */
+	k_msleep(5);
+	qspi_cmd_read(0x9F, id2, 3, false);
+	printk("QSPI-RAW: after 0xAB -> %02X %02X %02X\r\n", id2[0], id2[1], id2[2]);
+
+	printk("QSPI-RAW: 判读 9D/EF/C2 开头=正常ID；00 00 00=器件无响应；FF FF FF=线悬空\r\n");
+}
+
 static void cmdFlashInfo(void)
 {
 	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(is25lp064));
@@ -1512,6 +1568,8 @@ static void uartCmdExecute(char *cmdline)
 		cmdAin(args);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
+	} else if (strcmp(cmd, "qspiprobe") == 0) {
+		cmdQspiProbe();
 	} else if (strcmp(cmd, "flashinfo") == 0) {
 		cmdFlashInfo();
 	} else if (strcmp(cmd, "i2cwrite") == 0) {
