@@ -1027,10 +1027,21 @@ static void qspi_cmd_read(uint8_t instr, uint8_t *out, int n, bool quad)
 
 	for (int i = 0; i < n; i++) {
 		uint32_t spins = 0;
-		while (!(QSPI_SR & (1u << 2)) && spins < 2000000u) { spins++; }  /* FTF */
+		/* 最多约 100ms，且期间喂狗：QSPI 正常时几十微秒就完成，
+		 * 若一直不完成说明器件/配置有问题，不能让自旋拖到看门狗超时 */
+		while (!(QSPI_SR & (1u << 2)) && spins < 200000u) {
+			spins++;
+			if ((spins & 0x3FFFu) == 0u) { bspWtdgFeed(); }
+		}
+		if (!(QSPI_SR & (1u << 2))) {
+			out[i] = 0xEE;     /* 标记：等待 FTF 超时 */
+			break;
+		}
 		out[i] = (uint8_t)(QSPI_DR & 0xFF);
 	}
-	while (QSPI_SR & (1u << 5)) { }        /* BUSY */
+	for (uint32_t w = 0; w < 200000u && (QSPI_SR & (1u << 5)); w++) {
+		if ((w & 0x3FFFu) == 0u) { bspWtdgFeed(); }
+	}
 }
 
 static void cmdQspiProbe(void)
