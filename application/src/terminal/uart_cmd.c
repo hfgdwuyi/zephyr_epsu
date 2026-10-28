@@ -1088,17 +1088,18 @@ static void cmdQspiBitBang(void)
 
 	*rcc_ahb4 |= (1u << 5) | (1u << 6);
 
-	/* 全切成 GPIO：PF8/PF10 输出、PF9 输入、PG6 输出 */
-	gpf[0] = (gpf[0] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((1u<<16)|(0u<<18)|(1u<<20));
+	/* IO0/IO1 接反：MCU PF8 -> flash IO1(SO) = MISO；MCU PF9 -> flash IO0(SI) = MOSI
+	 * 所以 PF8 设为输入（MISO），PF9/PF10 设为输出 */
+	gpf[0] = (gpf[0] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((0u<<16)|(1u<<18)|(1u<<20));
 	gpf[2] |= (3u<<16)|(3u<<18)|(3u<<20);
-	gpf[3] = (gpf[3] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((2u<<16)|(0u<<18)|(0u<<20)); /* PF8 上拉, PF9 无 */
+	gpf[3] = (gpf[3] & ~((3u<<16)|(3u<<18)|(3u<<20))) | ((2u<<16)|(0u<<18)|(0u<<20)); /* PF8 上拉 */
 	gpg[0] = (gpg[0] & ~(3u<<12)) | (1u<<12);   /* PG6 输出 */
 
 	uint32_t *gpf_odr = &gpf[5];   /* GPIOF ODR */
 	uint32_t *gpf_idr = &gpf[4];
 	uint32_t *gpg_odr = &gpg[5];
 
-	printk("QSPIBP: 软件模拟读 JEDEC ID（PF8=MOSI, PF9=MISO, PF10=CLK, PG6=CS）\r\n");
+	printk("QSPIBP: 模拟读 JEDEC ID（PF8=MISO<-flash IO1/SO, PF9=MOSI->flash IO0/SI, PF10=CLK, PG6=CS）\r\n");
 
 	/* CS 低 */
 	*gpg_odr &= ~(1u << 6);
@@ -1107,7 +1108,7 @@ static void cmdQspiBitBang(void)
 	/* 发 0x9F（MSB first），在 PF8 上 */
 	uint8_t cmd = 0x9F;
 	for (int b = 7; b >= 0; b--) {
-		if (cmd & (1u << b)) { *gpf_odr |= (1u << 8); } else { *gpf_odr &= ~(1u << 8); }
+		if (cmd & (1u << b)) { *gpf_odr |= (1u << 9); } else { *gpf_odr &= ~(1u << 9); }
 		qspibp_delay();
 		*gpf_odr &= ~(1u << 10);     /* CLK 低 */
 		qspibp_delay();
@@ -1123,7 +1124,7 @@ static void cmdQspiBitBang(void)
 		for (int b = 7; b >= 0; b--) {
 			*gpf_odr |= (1u << 10);      /* 上升沿，flash 输出下一位 */
 			qspibp_delay();
-			if (*gpf_idr & (1u << 9)) { v |= (uint8_t)(1u << b); }
+			if (*gpf_idr & (1u << 8)) { v |= (uint8_t)(1u << b); }
 			*gpf_odr &= ~(1u << 10);
 			qspibp_delay();
 		}
