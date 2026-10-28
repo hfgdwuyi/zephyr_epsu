@@ -1062,6 +1062,34 @@ static void cmdQspiProbe(void)
 
 	*rcc_ahb3 |= (1u << 14);               /* QSPI 时钟（RCC_AHB3ENR.QSPIEN = bit14）*/
 
+	/* 手动把 QSPI 引脚配成复用功能，绕开 Zephyr pinctrl：
+	 *   PF6/PF7/PF8/PF9/PF10 = AF9 (QUADSPI)
+	 *   PG6 (NCS)            = AF10 (QUADSPI)
+	 * 若 pinctrl 没被应用，这一步能让 CS/CLK 真正输出波形 */
+	{
+		volatile uint32_t *rcc_ahb4 = (volatile uint32_t *)0x580244E0UL;
+		volatile uint32_t *gpf = (volatile uint32_t *)0x58021400UL;
+		volatile uint32_t *gpg = (volatile uint32_t *)0x58021800UL;
+
+		*rcc_ahb4 |= (1u << 5) | (1u << 6);        /* GPIOF / GPIOG 时钟 */
+
+		/* PF6..PF10：MODER=AF(2)，OSPEEDR=very high(3) */
+		uint32_t mask = (3u << 12) | (3u << 14) | (3u << 16) | (3u << 18) | (3u << 20);
+		gpf[0] = (gpf[0] & ~mask) | ((2u << 12) | (2u << 14) | (2u << 16) | (2u << 18) | (2u << 20));
+		gpf[2] |= mask;
+		/* AFR：PF6/PF7 在 AFR[0] 的高字节，PF8/9/10 在 AFR[1] */
+		gpf[8] = (gpf[8] & ~((0xFu << 24) | (0xFu << 28))) | ((9u << 24) | (9u << 28));
+		gpf[9] = (gpf[9] & ~((0xFu << 0) | (0xFu << 4) | (0xFu << 8)))
+			 | ((9u << 0) | (9u << 4) | (9u << 8));
+
+		/* PG6：MODER=AF(2)，AF10 */
+		gpg[0] = (gpg[0] & ~(3u << 12)) | (2u << 12);
+		gpg[2] |= (3u << 12);
+		gpg[8] = (gpg[8] & ~(0xFu << 24)) | (10u << 24);
+
+		printk("QSPI-RAW: 引脚已手动配置 PF6-10=AF9, PG6=AF10\r\n");
+	}
+
 	printk("QSPI-RAW: CR=0x%08X DCR=0x%08X SR=0x%08X\r\n",
 	       (unsigned)QSPI_CR, (unsigned)QSPI_DCR, (unsigned)QSPI_SR);
 
