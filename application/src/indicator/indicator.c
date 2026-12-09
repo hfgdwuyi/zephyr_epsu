@@ -18,6 +18,8 @@ typedef enum {
 	INDICATOR_ON_MV     = 1500,   /* on level / breathing peak (mV) */
 	INDICATOR_PERIOD_MS = 4000,   /* breathing period */
 	INDICATOR_HALF_MS   = 2000,   /* half period: fade in / out, 2 s each */
+	INDICATOR_BLINK2_MS = 500,    /* 2.0 Hz -> 250 ms on / 250 ms off */
+	INDICATOR_BLINK5_MS = 200,    /* 5.0 Hz -> 100 ms on / 100 ms off */
 } indicatorWaveParam_t;
 
 static indicatorMode_t indicator_mode = INDICATOR_BREATH;   /* boot default: breathing */
@@ -46,6 +48,17 @@ void indicatorSetBreathFast(bool fast)
 }
 
 /* Triangle breathing: 0 -> 1500 -> 0; phase from k_uptime_get_32() (no drift) */
+/* Square wave blink: on for half the period, off for the other half.
+ * Used for the power-on/off process (2.0 Hz) and config errors (5.0 Hz);
+ * full amplitude, no fade - it must be recognisable as a blink, not breathing. */
+static void indicatorBlink(uint32_t period_ms)
+{
+	const uint32_t phase = k_uptime_get_32() % period_ms;
+
+	bspAoutWrite(AOUT_PWR_ON_OFF,
+		     (phase < (period_ms / 2U)) ? (int16_t)INDICATOR_ON_MV : 0);
+}
+
 static void indicatorBreath(uint32_t period_ms)
 {
 	const uint32_t half = period_ms / 2U;
@@ -80,6 +93,14 @@ void indicatorUpdate(void)
 
 	case INDICATOR_ON:
 		bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)INDICATOR_ON_MV);
+		return;
+
+	case INDICATOR_BLINK_2HZ:
+		indicatorBlink((uint32_t)INDICATOR_BLINK2_MS);
+		return;
+
+	case INDICATOR_BLINK_5HZ:
+		indicatorBlink((uint32_t)INDICATOR_BLINK5_MS);
 		return;
 
 	case INDICATOR_BREATH:

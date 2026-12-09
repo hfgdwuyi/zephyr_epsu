@@ -1,0 +1,44 @@
+/*!
+ * @file sm_timing.h
+ * @brief Shared timing constants for the UPS / shutdown sequences
+ *
+ * Values are taken from the "remain problems till 2026.12.03" sheet
+ * (2026-12-09 revision) and PPT-section 16/21/22. Requirement references are
+ * given per constant so the spec can be traced.
+ */
+/*----------------------------------------------------------------------------*/
+#ifndef SM_TIMING_H
+#define SM_TIMING_H
+
+/* ---- On/off key (PPT-section 21) ----
+ *   OFF -> ON : System ON activated after 250 ms of press (acts while pressed)
+ *   ON  -> OFF: System OFF activated on release, if pressed >= 250 ms
+ *   reset     : PDM reset at 5.0 s of continuous press (acts while pressed);
+ *               in the OFF state the 250 ms power-on happens first. */
+#define SM_KEY_ON_MS        250U
+#define SM_KEY_OFF_MS       250U
+#define SM_KEY_RESET_MS    5000U
+
+/* ---- Power-on process (requirement item 2, PPT-21 "Default 20s") ---- */
+#define SM_POWERON_MS      20000U   /* 2.0 Hz LED blink window after power-on */
+
+/* ---- Alive feedback (requirement item 8) ----
+ * No explicit value in the sheet; defined as the end of the 20 s power-on
+ * window: Alive must be high by then, otherwise the outlet is cut and
+ * Site_ON is driven low (abnormal sequence 01 / 05). */
+#define SM_ALIVE_ON_MS     SM_POWERON_MS
+
+/* ---- Shutdown (requirement items 9 / 10 / 11) ---- */
+#define SM_ALIVE_OFF_MS    60000U   /* per PC: Alive must go low within 60 s */
+#define SM_SHUTDOWN_MS    120000U   /* total: 120 s, then force DC off
+                                     * (item 11(5): "则 120s 以后直接关机") */
+#define SM_DC_OFF_DELAY_MS   100U   /* item 9: DC is cut 100 ms after both
+                                     * Alive signals are low */
+
+/* ---- TypeC PD (requirement item 11(4) / 14(5)) ---- */
+#define SM_PD_GRACE_MS    600000U   /* 10 min after the UPS input is cut */
+
+/* ---- PAC staggered power-up (requirement item 7) ---- */
+#define SM_PAC_STAGGER_MS   2000U   /* PAC1 (K4) -> PAC2 (K5) */
+
+#endif /* SM_TIMING_H */
