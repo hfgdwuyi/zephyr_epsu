@@ -237,7 +237,9 @@ void stateMachineTick(void)
 			const bool       solo_prev = g_solo;
 
 			g_system        = want;      /* held 1 s -> latch (NONE = error) */
-			g_solo          = cfg_solo;  /* solo is latched with the main mode */
+			/* Solo only has meaning under S2 (PPT-16 rule 1: with S1 the
+			 * solo/classic jumper is neglected); do not keep a stale value. */
+			g_solo          = (want == SYSTEM_S2) ? cfg_solo : false;
 			g_system_locked = true;
 
 			/* Print the mode before entering the sub-state so the log order is
