@@ -6,14 +6,15 @@
  *
  *   pj2  pj3  pj4   mode
  *    0    0    x    invalid
- *    1    0    0    S1 system
- *    1    0    1    invalid (S1 and solo both active -> do not enter)
+ *    1    0    x    S1 system      (solo jumper NEGLECTED - PPT-16 rule 1)
  *    0    1    0    S2 class system
  *    0    1    1    S2 solo system
  *    1    1    x    invalid
  *
- * NOTE: solo (pj4) is only meaningful under S2; an active pj4 vetoes S1 (avoids S1/solo coupling).
- *       Solo is latched together with the main mode (not followed live).
+ * NOTE: solo (pj4) is only meaningful under S2. Per PPT-section 16 rule 1, when
+ *       only S1 is enabled the Solo/classic jumper is ignored and no longer
+ *       vetoes S1. Solo is latched together with the main mode (not followed
+ *       live).
  *
  * The DIP pattern is sampled once per power-on/reset and then latched (see
  * state_machine.c::stateMachineTick). While the unit is powered on, a DIP change
@@ -21,9 +22,9 @@
  * a reset / power cycle.
  *
  * An invalid/conflicting pattern latches the error state: no relay/LED/driver is
- * driven and the status indicator breathes at the on/off-key feedback rate
- * (double frequency). A SYSTEM_RESET, a >=5 s on/off-key hold (software reset,
- * acts on release) or a power cycle re-samples the DIP.
+ * driven and the system ON/OFF LED blinks at 5.0 Hz (PPT-section 16 rules 3/4).
+ * A SYSTEM_RESET, a >=5 s on/off-key hold (software reset, acts while pressed)
+ * or a power cycle re-samples the DIP.
  *
  * Full S1 implementation: sm_s1.c/h (T0~T4 + RESET).
  * Full S2 implementation: sm_s2.c/h (T0~T4 + RESET; sub-mode solo/classic via pj4).
