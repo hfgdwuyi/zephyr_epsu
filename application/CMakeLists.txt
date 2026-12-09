@@ -44,3 +44,4 @@ add_subdirectory(src/bsp ${CMAKE_CURRENT_BINARY_DIR}/bsp)
 
 # Application modules
 add_subdirectory(src/indicator)
+add_subdirectory(src/fan)

@@ -29,6 +29,7 @@
 #include "bsp_ain.h"    
 #include "bsp_dio.h"    /* DOUT_LED_GRID_PWR_IN / DOUT_LED_UPS_IN */
 #include "bsp_pwm.h"
+#include "fan_ctrl.h"
 
 /* Application */
 #include "sensor.h"     /* sensorGetPhys() */
@@ -152,34 +153,23 @@ static const char *systemName(smSystem_t sys)
 	}
 }
 
-/* ==================== Fan PWM ==================== */
+/* ==================== State numbering ==================== */
 /* Both state machines keep the same numbering for T0..T4 (see sm_s1.h/sm_s2.h),
  * so one test covers S1 and S2 alike. */
 BUILD_ASSERT((int)SM_S1_STANDBY == (int)SM_S2_STANDBY &&
 	     (int)SM_S1_RUN == (int)SM_S2_RUN &&
 	     (int)SM_S1_UPS == (int)SM_S2_UPS &&
 	     (int)SM_S1_SHUTDOWN == (int)SM_S2_SHUTDOWN,
-	     "S1 and S2 state numbering must match for the fan logic");
-
-static bool g_fan_on;   /* last applied value; the PWM is only touched on change */
-
-/* T2 RUN and T3 UPS are the powered-on states */
-static void fanPwmApply(bool on)
-{
-	for (uint8_t i = 0U; i < bspPwmGetCount(); i++) {
-		if (on) {
-			bspPwmSetDutyCycle(i, SM_FAN_PWM_DUTY);
-			bspPwmStart(i);
-		} else {
-			bspPwmStop(i);   /* 0 % */
-		}
-	}
-}
+	     "S1 and S2 state numbering must match");
 
 /* ==================== Lifecycle ==================== */
 
 void stateMachineInit(void)
 {
+	/* Requirement item 13: both fans run at full speed for 3~5 s right after
+	 * PDM init, then switch to temperature control. */
+	fanCtrlInit();
+
 	g_system = SYSTEM_NONE;
 	g_system_locked = false;
 	g_solo = false;
@@ -290,25 +280,20 @@ void stateMachineTick(void)
 		configErrorOnOffTick(din);
 
 		if (g_system_locked) {
-			/* Latched config error: breathe at the on/off-key feedback rate
-			 * (double frequency), so it is clearly distinct from the normal
-			 * standby breathing. Only a reset / power cycle leaves this state. */
-			indicatorSetMode(INDICATOR_BREATH);
-			indicatorSetBreathFast(true);
+			/* Latched config error: 5.0 Hz blinking of the system ON/OFF
+			 * LED (PPT-section 16 rules 3 / 4). Clearly distinct from the
+			 * standby breathing. Only a reset / power cycle leaves this
+			 * state. */
+			indicatorSetMode(INDICATOR_BLINK_5HZ);
 		}
 		break;
 	}
 
-	/* ---- Fan PWM follows the on/off state ----
-	 * Powered on (T2 RUN / T3 UPS) -> SM_FAN_PWM_DUTY; standby (T0), no mains
-	 * (T1), shutdown (T4) and the reset states -> no output. Applied on change
-	 * only; bspPwmInit() already leaves every channel at 0 % after reset. */
-	const bool fan_on = (state == (int)SM_S1_RUN) || (state == (int)SM_S1_UPS);
-
-	if (fan_on != g_fan_on) {
-		g_fan_on = fan_on;
-		fanPwmApply(fan_on);
-	}
+	/* ---- Fan control ----
+	 * Requirement item 13: temperature driven (40 C on / 35 C off, fixed
+	 * 50 % duty) and NOT tied to the on/off state any more. The power-on
+	 * self test is started by fanCtrlInit() and runs 3~5 s at full speed. */
+	fanCtrlUpdate();
 
 	/* ---- Grid/UPS indicators (PD2/PD3, global) ----
 	 * Condition: ME_BOX_ERROR high AND PA6 (AIN_ADC_PDC0) > 2.2 V.
@@ -332,6 +317,21 @@ void stateMachineTick(void)
 			      (state == (int)SM_S2_SHUTDOWN);
 
 	if (shutdown && g_prev_state != state && g_system_locked) {
+		/* PPT-section 16 rule 6: at power-off the configuration jumpers are
+		 * re-checked against the running SW branch. If they were changed
+		 * while running, the system PC must be warned and offered the
+		 * 10 s countdown dialog - that needs the PC link (Ethernet) and is
+		 * not implemented yet, so it is only logged here. */
+		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
+		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
+		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
+				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
+
+		if (!same && !terminalIsQuiet()) {
+			printk("STATEMACHINE: config jumpers changed while running "
+			       "(PPT-16 #6: warn system PC, 10 s countdown)\n");
+		}
+
 		g_system_locked  = false;
 		g_pending        = SYSTEM_NONE;
 		g_pending_timing = false;
