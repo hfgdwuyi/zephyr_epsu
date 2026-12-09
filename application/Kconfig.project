@@ -15,6 +15,19 @@ config CIOS_ZHONG_BOOT_VERSION
 	  with. Displayed on boot and available via the 'info' command so the
 	  boot/app pair on a board can be identified at a glance.
 
+config CIOS_ZHONG_S2_UPS_STANDBY
+	bool "S2 UPS behaviour: standby (keep Site_ON high, no shutdown)"
+	default n
+	help
+	  The requirement sheet describes TWO SEPARATE firmware variants for S2
+	  when mains is lost while the unit is powered on (rows 12 and 14).
+	  Only one behaviour is compiled in - the two are never combined:
+
+	    n (default)  row 14: UPS cut -> automatic shutdown sequence
+	                         (Site_ON low, wait Alive, then cut all)
+	    y            row 12: solo standby -> keep both Site_ON high and the
+	                         unit running, no shutdown action
+
 config CIOS_ZHONG_BRINGUP
 	bool "Minimal bring-up test (LED blink only, watchdogs disabled)"
 	default y

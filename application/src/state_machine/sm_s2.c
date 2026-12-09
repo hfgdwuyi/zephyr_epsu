@@ -22,9 +22,18 @@
 #include "indicator.h"
 #include "state_machine.h"
 #include "sm_s2.h"
+#include "sm_timing.h"
+
+#if defined(CONFIG_CIOS_ZHONG_S2_UPS_STANDBY)
+#define S2_UPS_STANDBY 1   /* requirement row 12: keep running on UPS */
+#else
+#define S2_UPS_STANDBY 0   /* requirement row 14: automatic shutdown      */
+#endif
 
 /* State names (for logs in this file) */
 static const char *s2StateName(smS2State_t st);
+
+static void s2T4SetPhase(uint8_t ph);
 
 /* ==================== Per-state relay sets (per the S2 md files) ==================== */
 
@@ -53,16 +62,20 @@ static bool        s2_solo;          /* sub-mode: pj4 */
 
 /* On/off key (SYSTEM_ON_OFF), same as S1:
  *   500 ms ~ 5 s released -> on/off; >= 5 s -> software reset */
-#define S2_ONOFF_MIN_MS     500   /* >= 500 ms: armed, acts on release */
-#define S2_ONOFF_RESET_MS  5000   /* >= 5 s: software reset (on release) */
+/* PPT-section 21: power-on acts at 250 ms while pressed, power-off acts on
+ * release after 250 ms, reset acts at 5.0 s while pressed. */
+#define S2_ONOFF_ON_MS       SM_KEY_ON_MS
+#define S2_ONOFF_OFF_MS      SM_KEY_OFF_MS
+#define S2_ONOFF_RESET_MS    SM_KEY_RESET_MS
+#define S2_POWERON_BLINK_MS  SM_POWERON_MS
 
 /* Software reset: all off, then T0/T1 after this hold time */
 #define S2_SW_RESET_MS 1000      /* SW_RESET dwell time */
 
 static bool    s2_onoff_pressed;
 static int64_t s2_onoff_start_ms;
-static bool    s2_onoff_2s_fired;
-static bool    s2_onoff_reset_armed;
+static bool    s2_onoff_reset_fired;
+
 static bool    s2_onoff_acted;
 
 static bool s2_t2_rep_valid;   /* T2 trolley report cache */
@@ -136,14 +149,20 @@ static void s2OutputStandby(uint32_t din)
 		       LED_PAC230V_ON;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
-	/* Trolley LED/drivers are only output while powered on (T2/T3); they are
-	 * not driven in standby (T0). */
+	/* TC-cable signals follow the (2 s debounced) trolley connection even in
+	 * standby, per the S2 logic test sheets T0 and PPT-section 22. */
+	if (isTrolleyConnectedDebounced()) {
+		led |= LED_TROLLEY_CONNECTED;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+	}
 
 	doutWrite(SM_RELAY_ALL, S2_STANDBY_RELAY);
 	s2RelayLog("T0", S2_STANDBY_RELAY);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
 	indicatorSetMode(INDICATOR_BREATH);   /* standby -> breathing */
+
+	(void)din;
 }
 
 /* OFF_NO_MAINS (T1): close every relay / signal / efuse enable and wait for the
@@ -196,7 +215,8 @@ static void s2OutputRun(uint32_t din)
 	doutWriteKeep(SM_RELAY_ALL, relay, K5);
 	s2RelayLog("T2", relay);
 	s2OutputRunTrolley(din);
-	indicatorSetMode(INDICATOR_ON);   /* running -> solid on */
+	indicatorSetMode((k_uptime_get() - s2_entry_ms) < S2_POWERON_BLINK_MS
+			 ? INDICATOR_BLINK_2HZ : INDICATOR_ON);
 }
 
 /* UPS mode (md T3: mains lost after power-on). Same for solo and classic:
@@ -210,12 +230,17 @@ static void s2OutputUps(uint32_t din)
 	const bool trolley = isTrolleyConnectedDebounced();
 	uint64_t led = s2ModeLed() | LED_GRID_PWR_IN | LED_SYS_ON | LED_PWR24V_ON |
 		       LED_CP24V_ON | LED_PAC230V_ON;
-	uint64_t drv = 0;   /* no MAINS_CONNECTED_* drivers in UPS mode (T3) */
+	uint64_t drv = 0;
 
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
 		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
 	}
+
+#if S2_UPS_STANDBY
+	/* Variant A - requirement row 12 (solo standby):
+	 * keep running on UPS, both Site_ON stay HIGH, no shutdown action. */
+	drv |= DRV_IS_PC_SITE | DRV_APP_HOST;
 
 	doutWriteKeep(SM_RELAY_ALL, S2_UPS_RELAY, K5);
 	s2RelayLog("T3", S2_UPS_RELAY);
@@ -223,6 +248,20 @@ static void s2OutputUps(uint32_t din)
 	doutWrite(SM_DRV_ALL, drv);
 	bspDoutSetBitmap(K5, trolley);
 	indicatorSetMode(INDICATOR_ON);
+#else
+	/* Variant B - requirement row 14 (shutdown mode):
+	 * Site_ON low, keep the PC outlets powered, cut all once both Alive are
+	 * low or after SM_SHUTDOWN_MS. IS_PC outlet = K9|K11, APP_HOST = K5. */
+	const uint64_t relay = S2_UPS_RELAY | K5;
+
+	doutWrite(SM_RELAY_ALL, relay);
+	s2RelayLog("T3", relay);
+	doutWrite(SM_LED_ALL, led);
+	doutWrite(SM_DRV_ALL, drv);
+	indicatorSetMode(INDICATOR_BLINK_2HZ);
+#endif
+
+	(void)din;
 }
 
 /* SHUTDOWN (md T4): base K3,K10 plus dynamic bits
@@ -261,52 +300,73 @@ static void s2ReportShutdownInputs(uint32_t din)
  *   IS_PC_ON    high -> K9       (DRV_IS_PC_SITE is only on in the running states)
  *   APP_HOST_ON high -> K5 | K11 (DRV_APP_HOST    is only on in the running states)
  *   trolley LED/drivers are NOT driven in T4 (only in the powered-on T2/T3) */
+enum { S2_T4_AC_OFF = 0, S2_T4_WAIT_ALIVE, S2_T4_DC_WAIT, S2_T4_DC_OFF };
+
+static uint8_t s2_t4_phase;
+static int64_t s2_t4_phase_ms;
+static bool    s2_t4_ispc_timedout;
+static bool    s2_t4_apphost_timedout;
+
+static void s2T4SetPhase(uint8_t ph)
+{
+	s2_t4_phase    = ph;
+	s2_t4_phase_ms = k_uptime_get();
+}
+
 static void s2OutputShutdown(uint32_t din)
 {
-	uint64_t relay = S2_SHUTDOWN_RELAY;                     /* K3 | K10 (K13 off) */
-	uint64_t led   = LED_GRID_PWR_IN | LED_PWR24V_ON | LED_CP24V_ON | LED_PAC230V_ON;
-	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
+	const bool     ispc       = isPcOn(din);
+	const bool     apphost    = isAppHostOn(din);
+	const int64_t  now        = k_uptime_get();
+	const int64_t  t4_elapsed = now - s2_entry_ms;
+	const uint64_t pc_outlets = (K9 | K11 | K5);   /* IS_PC / APP_HOST outlets */
+	uint64_t relay;
+	uint64_t led = LED_GRID_PWR_IN | LED_PWR24V_ON | LED_CP24V_ON | LED_PAC230V_ON;
+	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
-	s2ReportShutdownInputs(din);
+	switch (s2_t4_phase) {
+	case S2_T4_AC_OFF:
+		relay = pc_outlets;          /* AC already open, PC outlets kept */
+		s2T4SetPhase(S2_T4_WAIT_ALIVE);
+		break;
 
-	/* Trolley LED/drivers are only output while powered on (T2/T3); they are
-	 * not driven in shutdown (T4). */
+	case S2_T4_WAIT_ALIVE:
+		relay = pc_outlets;
+		if (ispc && !s2_t4_ispc_timedout && t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
+			s2_t4_ispc_timedout = true;
+			printk("S2 T4: IS_PC Alive still high after 60 s\n");
+		}
+		if (apphost && !s2_t4_apphost_timedout &&
+		    t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
+			s2_t4_apphost_timedout = true;
+			printk("S2 T4: APP_HOST Alive still high after 60 s\n");
+		}
+		if (!ispc && !apphost) {
+			s2T4SetPhase(S2_T4_DC_WAIT);
+		} else if (t4_elapsed >= (int64_t)SM_SHUTDOWN_MS) {
+			printk("S2 T4: abnormal sequence 03 - 120 s, force DC off\n");
+			s2T4SetPhase(S2_T4_DC_WAIT);
+		}
+		break;
 
-	/* First call after entering T4: clear the latch and re-sample the two inputs. */
-	if (!s2_t4_active) {
-		s2_t4_active      = true;
-		s2_t4_ispc_off    = false;
-		s2_t4_apphost_off = false;
-	}
+	case S2_T4_DC_WAIT:
+		relay = pc_outlets;
+		if (now - s2_t4_phase_ms >= (int64_t)SM_DC_OFF_DELAY_MS) {
+			s2T4SetPhase(S2_T4_DC_OFF);
+		}
+		break;
 
-	/* IS_PC / APP_HOST latch: once the input goes low it is latched off. */
-	if (!isPcOn(din)) {
-		s2_t4_ispc_off = true;
-	}
-	if (!isAppHostOn(din)) {
-		s2_t4_apphost_off = true;
-	}
-
-	/* md T4: IS_PC_ON high -> K9 | K11 ; APP_HOST_ON high -> K5 */
-	if (isPcOn(din) && !s2_t4_ispc_off) {
-		relay |= (K9 | K11);
-	}
-	else {
-		relay &= ~(K9 | K11);
-	}
-
-	if (isAppHostOn(din) && !s2_t4_apphost_off) {
-		relay |= K5;
-	}
-	else {
-		relay &= ~K5;
+	case S2_T4_DC_OFF:
+	default:
+		relay = 0;
+		break;
 	}
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T4", relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BREATH);   /* shutdown looks like standby: breathing */
+	indicatorSetMode(INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -381,11 +441,10 @@ void smS2Enter(void)
 
 	s2_prev_valid = false;
 	s2_prev_din   = 0;
-	s2_onoff_pressed    = false;
-	s2_onoff_start_ms   = 0;
-	s2_onoff_2s_fired   = false;
-	s2_onoff_reset_armed = false;
-	s2_onoff_acted      = false;
+	s2_onoff_pressed     = false;
+	s2_onoff_start_ms    = 0;
+	s2_onoff_reset_fired = false;
+	s2_onoff_acted       = false;
 
 	/* Sub-mode (pj4): latched by the top-level state machine together with the
 	 * main mode; it is not followed live (see state_machine.c). */
@@ -405,46 +464,40 @@ smS2State_t smS2Tick(uint32_t din)
 	const bool    onoff_prev = isOnOffActive(s2_prev_din);
 
 	bool reset_rise  = reset && !isResetActive(s2_prev_din);
-	bool onoff_2s    = false;   /* released after 500 ms: on/off */
-	bool onoff_long  = false;   /* held 5 s: software reset */
+	bool onoff_on    = false;   /* OFF -> ON : 250 ms, acts while pressed */
+	bool onoff_off   = false;   /* ON  -> OFF: acts on release, >= 250 ms */
+	bool onoff_long  = false;   /* >= 5 s    : software reset, while pressed */
 
-	/* ---- On/off key timing (low->high = pressed) ----
-	 *   released after >= 500 ms -> onoff_2s  (on/off, once per press)
-	 *   released after >= 5 s     -> onoff_long (software reset)
-	 * Both fire on the release edge; >= 5 s only resets. */
+	/* ---- On/off key timing (low->high = pressed) ---- */
 	if (!s2_prev_valid) {
 		reset_rise = false;
-		s2_onoff_pressed    = onoff;
-		s2_onoff_start_ms   = onoff ? now : 0;
-		s2_onoff_2s_fired   = false;
-		s2_onoff_reset_armed = false;
-		s2_onoff_acted      = false;
-		s2_prev_valid = true;
-	} else if (onoff && !onoff_prev) {              /* low->high: pressed */
-		s2_onoff_pressed    = true;
-		s2_onoff_start_ms   = now;
-		s2_onoff_2s_fired   = false;
-		s2_onoff_reset_armed = false;
-		s2_onoff_acted      = false;
-	} else if (!onoff && onoff_prev) {              /* high->low: released, act now */
-		s2_onoff_pressed = false;
-		if (s2_onoff_reset_armed) {
-			onoff_long = true;                      /* released after 5 s -> reset */
-		} else if (s2_onoff_2s_fired) {
-			onoff_2s = true;                        /* released after 500 ms -> on/off */
-		}
-		s2_onoff_2s_fired    = false;
-		s2_onoff_reset_armed = false;
+		s2_onoff_pressed     = onoff;
+		s2_onoff_start_ms    = onoff ? now : 0;
+		s2_onoff_reset_fired = false;
 		s2_onoff_acted       = false;
+		s2_prev_valid = true;
+	} else if (onoff && !onoff_prev) {              /* pressed */
+		s2_onoff_pressed     = true;
+		s2_onoff_start_ms    = now;
+		s2_onoff_reset_fired = false;
+		s2_onoff_acted       = false;
+	} else if (!onoff && onoff_prev) {              /* released */
+		s2_onoff_pressed = false;
+		if (!s2_onoff_acted &&
+		    (now - s2_onoff_start_ms) >= (int64_t)S2_ONOFF_OFF_MS) {
+			onoff_off = true;
+		}
 	}
 
 	if (onoff && s2_onoff_pressed) {
 		const int64_t held = now - s2_onoff_start_ms;
 
-		if (held >= S2_ONOFF_RESET_MS) {
-			s2_onoff_reset_armed = true;            /* 5 s: reset armed */
-		} else if (held >= S2_ONOFF_MIN_MS) {
-			s2_onoff_2s_fired = true;               /* 500 ms: on/off armed */
+		if (held >= (int64_t)S2_ONOFF_RESET_MS) {
+			if (!s2_onoff_reset_fired) {
+				onoff_long = true;
+			}
+		} else if (held >= (int64_t)S2_ONOFF_ON_MS && !s2_onoff_acted) {
+			onoff_on = true;
 		}
 	}
 
@@ -452,10 +505,9 @@ smS2State_t smS2Tick(uint32_t din)
 
 	/* ---- 1) Hardware reset first: SYSTEM_RESET rising edge -> full re-init ---- */
 	if (reset_rise) {
-		s2_onoff_pressed    = false;
-		s2_onoff_2s_fired   = false;
-		s2_onoff_reset_armed = false;
-		s2_onoff_acted      = false;
+		s2_onoff_pressed     = false;
+		s2_onoff_reset_fired = false;
+		s2_onoff_acted       = false;
 		s2EnterState(SM_S2_RESET, din);
 		s2_prev_din = din;
 		return s2_state;
@@ -473,6 +525,7 @@ smS2State_t smS2Tick(uint32_t din)
 	/* ---- 3) Software reset: key released after >= 5 s (any state) ----
 	 * Enter SW_RESET: all outputs off, then T0/T1. */
 	if (onoff_long) {
+		s2_onoff_reset_fired = true;
 		s2EnterState(SM_S2_SW_RESET, din);
 		s2_prev_din = din;
 		return s2_state;
@@ -494,7 +547,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_STANDBY:   /* T0 standby */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		} else if (onoff_2s && s2Check24V("power-on")) {
+		} else if (onoff_on && s2Check24V("power-on")) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_RUN, din);       /* 24V OK -> power on */
 		}
@@ -509,33 +562,46 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_RUN:   /* T2 running */
 		if (!mains) {
 			s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
-		} else if (onoff_2s && !s2_onoff_acted && s2Check24V("power-off")) {
+		} else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_SHUTDOWN, din);  /* 24V OK -> shutdown */
 		}
 		break;
 
-	case SM_S2_UPS:   /* T3 UPS mode (steady state) */
-		/* Only two exits:
-		 *   mains restored  -> T2 (back to running)
-		 *   valid power-off -> T1, NOT T4. T4 closes the standby loop again
-		 *     (S2_SHUTDOWN_RELAY = K3|K10), which is right when shutting down
-		 *     with mains present but wrong here: without mains the unit has to
-		 *     lose power, so everything must be closed (md: "UPS mode power-off
-		 *     -> close every relay / signal / efuse"). Same as S1. */
+	case SM_S2_UPS:   /* T3 UPS mode */
+#if S2_UPS_STANDBY
+		/* Variant A (row 12): no automatic shutdown; only mains return or
+		 * a power-off request leaves this state. */
 		if (mains) {
 			s2EnterState(SM_S2_RUN, din);
 		}
-		else if (onoff_2s && !s2_onoff_acted && s2Check24V("power-off")) {
-			s2_onoff_acted = true;                   /* this press already acted */
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* power-off -> T1 (all off) */
+		else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
+			s2_onoff_acted = true;
+			s2EnterState(SM_S2_OFF_NO_MAINS, din);
 		}
+#else
+		/* Variant B (row 14): automatic shutdown sequence */
+		if (mains) {
+			s2EnterState(SM_S2_RUN, din);
+		} else if (!isPcOn(din) && !isAppHostOn(din)) {
+			printk("S2 T3: both Alive low -> cut all (UPS input off)\n");
+			s2EnterState(SM_S2_OFF_NO_MAINS, din);
+		} else if ((now - s2_entry_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+			printk("S2 T3: abnormal sequence 03 - 120 s -> cut all\n");
+			s2EnterState(SM_S2_OFF_NO_MAINS, din);
+		} else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
+			s2_onoff_acted = true;
+			s2EnterState(SM_S2_OFF_NO_MAINS, din);
+		}
+#endif
 		break;
 
-	case SM_S2_SHUTDOWN:   /* T4 shutdown (steady; wait for the key) */
+	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_2s && !s2_onoff_acted && s2Check24V("power-on")) {
+		} else if (s2_t4_phase == S2_T4_DC_OFF) {
+			s2EnterState(SM_S2_STANDBY, din);
+		} else if (onoff_on && !s2_onoff_acted && s2Check24V("power-on")) {
 			s2_onoff_acted = true;
 			s2EnterState(SM_S2_RUN, din);            /* press again -> T2 */
 		}
