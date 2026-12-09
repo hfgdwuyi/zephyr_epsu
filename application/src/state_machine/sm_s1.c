@@ -377,7 +377,10 @@ static void s1OutputShutdown(uint32_t din)
 	s1RelayLog("T4", relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BLINK_2HZ);   /* power-off process */
+	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
+	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
+	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_2HZ
+					     : INDICATOR_BREATH);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -612,9 +615,6 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (s1_t4_phase == S1_T4_DC_OFF) {
-			/* DC already cut: settle into standby (key powers on again) */
-			s1EnterState(SM_S1_STANDBY, din);
 		} else if (onoff_on && !s1_onoff_acted && s1Check24V("power-on")) {
 			s1_onoff_acted = true;
 			s1EnterState(SM_S1_RUN, din);            /* press again -> T2 */

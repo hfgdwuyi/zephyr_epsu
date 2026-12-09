@@ -267,35 +267,6 @@ static void s2OutputUps(uint32_t din)
 /* SHUTDOWN (md T4): base K3,K10 plus dynamic bits
  *   IS_PC_ON    high -> K9 | K11 (DRV_IS_PC_SITE only in the running states)
  *   APP_HOST_ON high -> K5      (DRV_APP_HOST    only in the running states) */
-/* T4 input report (trolley / IS_PC_ON / APP_HOST_ON) and the one-way latch:
- * re-sampled on the first call after entering T4. */
-static bool s2_t4_active;      /* T4 entry re-sampled */
-static bool s2_t4_ispc_off;
-static bool s2_t4_apphost_off;
-
-static bool s2_t4_rep_valid;
-static bool s2_t4_rep_trolley;
-static bool s2_t4_rep_ispc;
-static bool s2_t4_rep_apphost;
-
-static void s2ReportShutdownInputs(uint32_t din)
-{
-	const bool trolley = isTrolleyConnectedDebounced();
-	const bool ispc    = isPcOn(din);
-	const bool apphost = isAppHostOn(din);
-
-	if (s2_t4_rep_valid && trolley == s2_t4_rep_trolley &&
-	    ispc == s2_t4_rep_ispc && apphost == s2_t4_rep_apphost) {
-		return;   /* unchanged -> do not print */
-	}
-	s2_t4_rep_valid   = true;
-	s2_t4_rep_trolley = trolley;
-	s2_t4_rep_ispc    = ispc;
-	s2_t4_rep_apphost = apphost;
-
-	printk("S2 T4: trolley=%d is_pc_on=%d app_host_on=%d\n", trolley, ispc, apphost);
-}
-
 /* SHUTDOWN (md T4): base K3,K10 (K13 off) plus dynamic bits (refreshed every ms)
  *   IS_PC_ON    high -> K9       (DRV_IS_PC_SITE is only on in the running states)
  *   APP_HOST_ON high -> K5 | K11 (DRV_APP_HOST    is only on in the running states)
@@ -366,7 +337,10 @@ static void s2OutputShutdown(uint32_t din)
 	s2RelayLog("T4", relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BLINK_2HZ);
+	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
+	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
+	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_2HZ
+					     : INDICATOR_BREATH);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -413,8 +387,6 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	printk("S2: -> %s\n", s2StateName(st));
 
 	s2_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
-	s2_t4_rep_valid = false;
-	s2_t4_active = false;     /* new state: IS_PC/APP_HOST will be re-sampled */
 
 	s2Output(st, din);
 }
@@ -599,8 +571,6 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (s2_t4_phase == S2_T4_DC_OFF) {
-			s2EnterState(SM_S2_STANDBY, din);
 		} else if (onoff_on && !s2_onoff_acted && s2Check24V("power-on")) {
 			s2_onoff_acted = true;
 			s2EnterState(SM_S2_RUN, din);            /* press again -> T2 */
