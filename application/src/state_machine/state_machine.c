@@ -88,13 +88,11 @@ static void configErrorOnOffTick(uint32_t din)
 		g_err_onoff_start_ms    = now;
 		g_err_onoff_reset_armed = false;
 	} else if (onoff && g_err_onoff_pressed) {
-		if ((now - g_err_onoff_start_ms) >= ERR_ONOFF_RESET_MS) {
-			g_err_onoff_reset_armed = true;   /* held 5 s: reset armed */
-		}
-	} else if (!onoff && g_err_onoff_pressed) {   /* high->low: released */
-		g_err_onoff_pressed = false;
-		if (g_err_onoff_reset_armed) {
-			g_err_onoff_reset_armed = false;
+		/* PPT-section 21 reset behaviour: acts at 5.0 s while STILL PRESSED
+		 * (the old code waited for the release), and only once per press. */
+		if ((now - g_err_onoff_start_ms) >= ERR_ONOFF_RESET_MS &&
+		    !g_err_onoff_reset_armed) {
+			g_err_onoff_reset_armed = true;
 
 			/* Software reset: unlock and re-sample the DIP pattern. */
 			g_system_locked  = false;
@@ -105,6 +103,8 @@ static void configErrorOnOffTick(uint32_t din)
 				printk("STATEMACHINE: config-error SW reset -> re-detect\n");
 			}
 		}
+	} else if (!onoff && g_err_onoff_pressed) {   /* high->low: released */
+		g_err_onoff_pressed = false;
 	}
 }
 
@@ -216,7 +216,11 @@ void stateMachineTick(void)
 		 *       active inside the 1 s window, 'want' becomes NONE and the timer restarts. */
 		smSystem_t want;
 
-		if (cfg_s1 && !cfg_s2 && !cfg_solo) {
+		/* PPT-section 16 rules 1 / 2:
+		 *   only S1 enabled -> S1 branch, the Solo/classic jumper is NEGLECTED
+		 *   only S2 enabled -> S2 branch, solo/classic from pj4
+		 *   both or neither -> invalid (5.0 Hz blink) */
+		if (cfg_s1 && !cfg_s2) {
 			want = SYSTEM_S1;
 		} else if (!cfg_s1 && cfg_s2) {
 			want = SYSTEM_S2;
