@@ -32,8 +32,9 @@
 #define SM_ALIVE_OFF_MS    60000U   /* per PC: Alive must go low within 60 s */
 #define SM_SHUTDOWN_MS    120000U   /* total: 120 s, then force DC off
                                      * (item 11(5): "则 120s 以后直接关机") */
-#define SM_DC_OFF_DELAY_MS   100U   /* item 9: DC is cut 100 ms after both
-                                     * Alive signals are low */
+#define SM_DC_OFF_DELAY_MS   300U   /* item 9 (2026-12-10 update): the AC side may
+                                     * be cut first, but the DC outputs are all cut
+                                     * 300 ms AFTER both Alive signals are low */
 
 /* ---- TypeC PD (requirement item 11(4) / 14(5)) ---- */
 #define SM_PD_GRACE_MS    600000U   /* 10 min after the UPS input is cut */
