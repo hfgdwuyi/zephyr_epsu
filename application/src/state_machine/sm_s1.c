@@ -196,6 +196,30 @@ static void s1OutputOffNoMains(void)
 	indicatorSetMode(INDICATOR_OFF);
 }
 
+/* Requirement item 8: after power-on, if a PC does not return its Alive signal
+ * within SM_ALIVE_ON_MS (20 s), cut that PC's outlet and drive its Site_ON low
+ * (abnormal sequence 01 for IS_PC, 05 for APP_HOST). Latched until the state
+ * changes, so a late Alive cannot re-energize the outlet. */
+static bool s1_alive_ispc_fault;
+static bool s1_alive_apphost_fault;
+
+static void s1CheckAliveTimeout(uint32_t din)
+{
+	if ((k_uptime_get() - s1_entry_ms) < (int64_t)SM_ALIVE_ON_MS) {
+		return;
+	}
+	if (!s1_alive_ispc_fault && !isPcOn(din)) {
+		s1_alive_ispc_fault = true;
+		printk("S1 T2: abnormal sequence 01 - no IS_PC Alive after 20 s, "
+		       "PDC3/PDC6 off, Site_ON low\n");
+	}
+	if (!s1_alive_apphost_fault && !isAppHostOn(din)) {
+		s1_alive_apphost_fault = true;
+		printk("S1 T2: abnormal sequence 05 - no APP_HOST Alive after 20 s, "
+		       "PDC4 off, Site_ON low\n");
+	}
+}
+
 /* T2 outputs (LEDs + drivers): fixed part plus the trolley-conditional part
  * (md T2 note). Called every tick to keep following the trolley. */
 static void s1OutputRunTrolley(uint32_t din)
@@ -209,8 +233,15 @@ static void s1OutputRunTrolley(uint32_t din)
 		printk("S1 T2: trolley=%d\n", trolley);
 	}
 	uint64_t led = LED_GRID_PWR_IN | LED_S1_SYS_ON | LED_SYS_ON | LED_PWR24V_ON | LED_CP24V_ON | LED_PAC230V_ON;
-	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC |
-		       DRV_IS_PC_SITE | DRV_APP_HOST;
+	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
+
+	/* Requirement item 8: a failed PC also gets its Site_ON driven low. */
+	if (!s1_alive_ispc_fault) {
+		drv |= DRV_IS_PC_SITE;
+	}
+	if (!s1_alive_apphost_fault) {
+		drv |= DRV_APP_HOST;
+	}
 
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
@@ -248,8 +279,18 @@ static void s1OutputRunTrolley(uint32_t din)
  * s1OutputRunTrolley). */
 static void s1OutputRun(uint32_t din)
 {
-	doutWriteKeep(SM_RELAY_ALL, S1_RUN_RELAY, K4 | K5);
-	s1RelayLog("T2", S1_RUN_RELAY);
+	uint64_t relay = S1_RUN_RELAY;
+
+	s1CheckAliveTimeout(din);
+	if (s1_alive_ispc_fault) {
+		relay &= ~(K9 | K11);          /* abnormal 01: IS_PC outlet off */
+	}
+	if (s1_alive_apphost_fault) {
+		relay &= ~K13;                 /* abnormal 05: APP_HOST outlet off */
+	}
+
+	doutWriteKeep(SM_RELAY_ALL, relay, K4 | K5);
+	s1RelayLog("T2", relay);
 	s1OutputRunTrolley(din);
 	/* Power-on process: 2.0 Hz blink for the first 20 s (requirement item 2),
 	 * then solid on. */
@@ -424,6 +465,8 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 	s1_state    = st;
 	s1_entry_ms = k_uptime_get();
 	s1_k45_state      = 0U;   /* restart the K4/K5 sequence */
+	s1_alive_ispc_fault    = false;
+	s1_alive_apphost_fault = false;
 
 	printk("S1: -> %s\n", s1StateName(st));
 

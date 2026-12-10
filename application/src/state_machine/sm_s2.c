@@ -184,6 +184,30 @@ static void s2OutputOffNoMains(void)
 static uint8_t s2_k5_state;   /* 0 = open, 1 = waiting, 2 = closed */
 static int64_t s2_k5_ms;
 
+/* Requirement item 8: after power-on, if a PC does not return its Alive signal
+ * within SM_ALIVE_ON_MS (20 s), cut that PC's outlet and drive its Site_ON low
+ * (abnormal sequence 01 for IS_PC, 05 for APP_HOST). Latched until the state
+ * changes. S2 outlets: IS_PC = K9|K11, APP_HOST = K5. */
+static bool s2_alive_ispc_fault;
+static bool s2_alive_apphost_fault;
+
+static void s2CheckAliveTimeout(uint32_t din)
+{
+	if ((k_uptime_get() - s2_entry_ms) < (int64_t)SM_ALIVE_ON_MS) {
+		return;
+	}
+	if (!s2_alive_ispc_fault && !isPcOn(din)) {
+		s2_alive_ispc_fault = true;
+		printk("S2 T2: abnormal sequence 01 - no IS_PC Alive after 20 s, "
+		       "IS_PC outlet off, Site_ON low\n");
+	}
+	if (!s2_alive_apphost_fault && !isAppHostOn(din)) {
+		s2_alive_apphost_fault = true;
+		printk("S2 T2: abnormal sequence 05 - no APP_HOST Alive after 20 s, "
+		       "APP_HOST outlet off, Site_ON low\n");
+	}
+}
+
 static void s2OutputRunTrolley(uint32_t din)
 {
 	const bool trolley = isTrolleyConnectedDebounced();
@@ -197,8 +221,16 @@ static void s2OutputRunTrolley(uint32_t din)
 	uint64_t led = s2ModeLed() | LED_GRID_PWR_IN | LED_SYS_ON | LED_PWR24V_ON |
 		       LED_CP24V_ON | LED_PAC230V_ON;
 	/* md T2 (both sub-modes): MAINS_MCU/IS_PC + IS_PC/APP_HOST site drivers */
-	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC |
-		       DRV_IS_PC_SITE | DRV_APP_HOST;
+	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
+
+	/* Requirement item 8: a failed PC also gets its Site_ON driven low. */
+	s2CheckAliveTimeout(din);
+	if (!s2_alive_ispc_fault) {
+		drv |= DRV_IS_PC_SITE;
+	}
+	if (!s2_alive_apphost_fault) {
+		drv |= DRV_APP_HOST;
+	}
 
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
@@ -207,6 +239,14 @@ static void s2OutputRunTrolley(uint32_t din)
 
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
+
+	/* Requirement item 8: cut the outlet of a PC that never answered. */
+	if (s2_alive_ispc_fault) {
+		bspDoutSetBitmap(K9 | K11, false);
+	}
+	if (s2_alive_apphost_fault) {
+		bspDoutSetBitmap(K5, false);
+	}
 
 	/* Trolley relay K5 = PAC2 (Trolley_PWR): requirement item 7 asks for a
 	 * 2 s delayed power-up to stagger the inrush. Called every 1 ms, so the
@@ -219,7 +259,8 @@ static void s2OutputRunTrolley(uint32_t din)
 		s2_k5_ms    = k_uptime_get();
 	} else if (s2_k5_state == 1U &&
 		   (k_uptime_get() - s2_k5_ms) >= S2_K5_STEP_MS) {
-		bspDoutSetBitmap(K5, true);     /* +2 s -> close PAC2 */
+		/* +2 s -> close PAC2, unless the APP_HOST never answered */
+		bspDoutSetBitmap(K5, !s2_alive_apphost_fault);
 		s2_k5_state = 2U;
 	}
 }
@@ -406,6 +447,8 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	printk("S2: -> %s\n", s2StateName(st));
 
 	s2_k5_state = 0U;          /* restart the PAC2 stagger */
+	s2_alive_ispc_fault    = false;
+	s2_alive_apphost_fault = false;
 	s2_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
 
 	s2Output(st, din);
