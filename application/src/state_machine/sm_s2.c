@@ -177,6 +177,13 @@ static void s2OutputOffNoMains(void)
 }
 
 /* T2 outputs (LEDs + drivers): fixed part plus the trolley-conditional part. */
+/* Trolley relay K5 (PAC2 / Trolley_PWR) is closed 2 s after the trolley is
+ * confirmed connected, to stagger the inrush (requirement item 7). */
+#define S2_K5_STEP_MS SM_PAC_STAGGER_MS
+
+static uint8_t s2_k5_state;   /* 0 = open, 1 = waiting, 2 = closed */
+static int64_t s2_k5_ms;
+
 static void s2OutputRunTrolley(uint32_t din)
 {
 	const bool trolley = isTrolleyConnectedDebounced();
@@ -201,8 +208,20 @@ static void s2OutputRunTrolley(uint32_t din)
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
 
-	/* Trolley relay K5 (both sub-modes, closed when connected) */
-	bspDoutSetBitmap(K5, trolley);
+	/* Trolley relay K5 = PAC2 (Trolley_PWR): requirement item 7 asks for a
+	 * 2 s delayed power-up to stagger the inrush. Called every 1 ms, so the
+	 * sequence is driven here; an open (trolley lost) is immediate. */
+	if (!trolley) {
+		bspDoutSetBitmap(K5, false);
+		s2_k5_state = 0U;
+	} else if (s2_k5_state == 0U) {
+		s2_k5_state = 1U;               /* confirmed -> start the 2 s window */
+		s2_k5_ms    = k_uptime_get();
+	} else if (s2_k5_state == 1U &&
+		   (k_uptime_get() - s2_k5_ms) >= S2_K5_STEP_MS) {
+		bspDoutSetBitmap(K5, true);     /* +2 s -> close PAC2 */
+		s2_k5_state = 2U;
+	}
 }
 
 /* RUN (md T2): enable the solo/chassis base set, disable the rest; the trolley
@@ -386,6 +405,7 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 
 	printk("S2: -> %s\n", s2StateName(st));
 
+	s2_k5_state = 0U;          /* restart the PAC2 stagger */
 	s2_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
 
 	s2Output(st, din);
