@@ -36,8 +36,14 @@
                                      * be cut first, but the DC outputs are all cut
                                      * 300 ms AFTER both Alive signals are low */
 
-/* ---- TypeC PD (requirement item 11(4) / 14(5)) ---- */
-#define SM_PD_GRACE_MS    600000U   /* 10 min after the UPS input is cut */
+/* ---- TypeC PD (requirement item 11(4) / 14(5)) ----
+ * The sheet writes "切断UPS输入；(TypeC PD充电设置10min)" - i.e. "PD charge
+ * setting = 10 min" is the PARAMETER NAME, and its current value is 0 min
+ * (confirmed 2026-12-10). With 0 there is no grace period: the PD port is cut
+ * together with every other output in the DC_OFF phase, so no extra timer is
+ * needed here. Kept as a single constant in case the parameter is ever set to
+ * a non-zero value. */
+#define SM_PD_GRACE_MS         0U   /* 0 = cut the PD port with everything else */
 
 /* ---- PAC staggered power-up (requirement item 7) ---- */
 #define SM_PAC_STAGGER_MS   2000U   /* PAC1 (K4) -> PAC2 (K5) */
