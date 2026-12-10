@@ -341,11 +341,15 @@ static void s1OutputUps(uint32_t din)
  *   DC_OFF    : open every DC output (K8_1,K8_2,K9..K13)
  */
 enum {
-	S1_T4_AC_OFF = 0,
-	S1_T4_WAIT_ALIVE,
-	S1_T4_DC_WAIT,
-	S1_T4_DC_OFF,
+	S1_T4_WAIT_ALIVE = 0,   /* AC + DC stay on, Site_ON low, wait for the PCs */
+	S1_T4_AC_OFF,           /* both Alive low -> open the AC relays at once   */
+	S1_T4_DC_WAIT,          /* hold SM_DC_OFF_DELAY_MS with AC already off    */
+	S1_T4_DC_OFF,           /* open every DC output                           */
 };
+
+/* K2..K7 are AC relays; K8_1/K8_2/K9..K13 are efuse (DC) enables. */
+#define S1_T4_AC_RELAYS (K2 | K3 | K4 | K5 | K6 | K7)
+#define S1_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
 
 static uint8_t s1_t4_phase;
 static int64_t s1_t4_phase_ms;
@@ -369,22 +373,13 @@ static void s1OutputShutdown(uint32_t din)
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;  /* Site_ON low */
 
 	switch (s1_t4_phase) {
-	case S1_T4_AC_OFF:
-		/* AC side opens immediately; PC outlets (K9/K11/K13) stay powered. */
-		relay = (K9 | K11 | K13);
-		if (now - s1_t4_phase_ms >= 0) {
-			s1T4SetPhase(S1_T4_WAIT_ALIVE);
-		}
-		break;
-
 	case S1_T4_WAIT_ALIVE:
-		relay = (K9 | K11 | K13);
-		/* Per-PC 60 s: declare that PC failed, but keep waiting for the
-		 * other one up to the 120 s hard cap. */
-		if (!ispc && !s1_t4_ispc_timedout) {
-			/* PC already off - nothing to do */
-		}
-		if (ispc && !s1_t4_ispc_timedout && t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
+		/* Requirement item 9 (2026-12-10): AC and DC stay on while the PCs
+		 * shut down; Site_ON is already low. */
+		relay = S1_T4_AC_RELAYS | S1_T4_DC_RELAYS;
+
+		if (ispc && !s1_t4_ispc_timedout &&
+		    t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
 			s1_t4_ispc_timedout = true;
 			printk("S1 T4: IS_PC Alive still high after 60 s\n");
 		}
@@ -394,15 +389,20 @@ static void s1OutputShutdown(uint32_t din)
 			printk("S1 T4: APP_HOST Alive still high after 60 s\n");
 		}
 		if (!ispc && !apphost) {
-			s1T4SetPhase(S1_T4_DC_WAIT);
+			s1T4SetPhase(S1_T4_AC_OFF);   /* both done -> AC off at once */
 		} else if (t4_elapsed >= (int64_t)SM_SHUTDOWN_MS) {
-			printk("S1 T4: abnormal sequence 03 - 120 s, force DC off\n");
-			s1T4SetPhase(S1_T4_DC_WAIT);
+			printk("S1 T4: abnormal sequence 03 - 120 s, force off\n");
+			s1T4SetPhase(S1_T4_AC_OFF);
 		}
 		break;
 
+	case S1_T4_AC_OFF:
+		relay = S1_T4_DC_RELAYS;               /* AC opened, DC still on */
+		s1T4SetPhase(S1_T4_DC_WAIT);
+		break;
+
 	case S1_T4_DC_WAIT:
-		relay = (K9 | K11 | K13);
+		relay = S1_T4_DC_RELAYS;
 		if (now - s1_t4_phase_ms >= (int64_t)SM_DC_OFF_DELAY_MS) {
 			s1T4SetPhase(S1_T4_DC_OFF);
 		}
@@ -410,7 +410,7 @@ static void s1OutputShutdown(uint32_t din)
 
 	case S1_T4_DC_OFF:
 	default:
-		relay = 0;   /* all outputs off */
+		relay = 0;
 		break;
 	}
 
@@ -471,7 +471,7 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 	printk("S1: -> %s\n", s1StateName(st));
 
 	s1_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
-	s1T4SetPhase(S1_T4_AC_OFF);   /* T4 sub-sequence restart (harmless in other states) */
+	s1T4SetPhase(S1_T4_WAIT_ALIVE);   /* T4 sub-sequence restart (harmless in other states) */
 	s1_t4_ispc_timedout    = false;
 	s1_t4_apphost_timedout = false;
 

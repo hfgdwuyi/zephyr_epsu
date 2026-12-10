@@ -331,7 +331,16 @@ static void s2OutputUps(uint32_t din)
  *   IS_PC_ON    high -> K9       (DRV_IS_PC_SITE is only on in the running states)
  *   APP_HOST_ON high -> K5 | K11 (DRV_APP_HOST    is only on in the running states)
  *   trolley LED/drivers are NOT driven in T4 (only in the powered-on T2/T3) */
-enum { S2_T4_AC_OFF = 0, S2_T4_WAIT_ALIVE, S2_T4_DC_WAIT, S2_T4_DC_OFF };
+enum {
+	S2_T4_WAIT_ALIVE = 0,   /* AC + DC on, Site_ON low, wait for the PCs */
+	S2_T4_AC_OFF,           /* both Alive low -> AC off at once           */
+	S2_T4_DC_WAIT,          /* hold SM_DC_OFF_DELAY_MS                    */
+	S2_T4_DC_OFF,           /* every DC output off                        */
+};
+
+/* K2..K7 are AC relays; K8_1/K8_2/K9..K13 are efuse (DC) enables. */
+#define S2_T4_AC_RELAYS (K2 | K3 | K4 | K5 | K6 | K7)
+#define S2_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
 
 static uint8_t s2_t4_phase;
 static int64_t s2_t4_phase_ms;
@@ -350,19 +359,15 @@ static void s2OutputShutdown(uint32_t din)
 	const bool     apphost    = isAppHostOn(din);
 	const int64_t  now        = k_uptime_get();
 	const int64_t  t4_elapsed = now - s2_entry_ms;
-	const uint64_t pc_outlets = (K9 | K11 | K5);   /* IS_PC / APP_HOST outlets */
 	uint64_t relay;
 	uint64_t led = LED_GRID_PWR_IN | LED_PWR24V_ON | LED_CP24V_ON | LED_PAC230V_ON;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
 	switch (s2_t4_phase) {
-	case S2_T4_AC_OFF:
-		relay = pc_outlets;          /* AC already open, PC outlets kept */
-		s2T4SetPhase(S2_T4_WAIT_ALIVE);
-		break;
-
 	case S2_T4_WAIT_ALIVE:
-		relay = pc_outlets;
+		/* Requirement item 9: AC and DC stay on until both PCs are done. */
+		relay = S2_T4_AC_RELAYS | S2_T4_DC_RELAYS;
+
 		if (ispc && !s2_t4_ispc_timedout && t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
 			s2_t4_ispc_timedout = true;
 			printk("S2 T4: IS_PC Alive still high after 60 s\n");
@@ -373,15 +378,20 @@ static void s2OutputShutdown(uint32_t din)
 			printk("S2 T4: APP_HOST Alive still high after 60 s\n");
 		}
 		if (!ispc && !apphost) {
-			s2T4SetPhase(S2_T4_DC_WAIT);
+			s2T4SetPhase(S2_T4_AC_OFF);
 		} else if (t4_elapsed >= (int64_t)SM_SHUTDOWN_MS) {
-			printk("S2 T4: abnormal sequence 03 - 120 s, force DC off\n");
-			s2T4SetPhase(S2_T4_DC_WAIT);
+			printk("S2 T4: abnormal sequence 03 - 120 s, force off\n");
+			s2T4SetPhase(S2_T4_AC_OFF);
 		}
 		break;
 
+	case S2_T4_AC_OFF:
+		relay = S2_T4_DC_RELAYS;
+		s2T4SetPhase(S2_T4_DC_WAIT);
+		break;
+
 	case S2_T4_DC_WAIT:
-		relay = pc_outlets;
+		relay = S2_T4_DC_RELAYS;
 		if (now - s2_t4_phase_ms >= (int64_t)SM_DC_OFF_DELAY_MS) {
 			s2T4SetPhase(S2_T4_DC_OFF);
 		}
