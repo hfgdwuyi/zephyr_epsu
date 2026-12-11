@@ -166,8 +166,9 @@ BUILD_ASSERT((int)SM_S1_STANDBY == (int)SM_S2_STANDBY &&
 
 void stateMachineInit(void)
 {
-	/* Requirement item 13: both fans run at full speed for 3~5 s right after
-	 * PDM init, then switch to temperature control. */
+	/* Requirement item 13: once mains is connected and PDM init completes, BOTH
+	 * fans run together at full speed for 5 s (fan self test); afterwards the
+	 * two NTC temperatures decide whether they keep running. */
 	fanCtrlInit();
 
 	g_system = SYSTEM_NONE;
@@ -298,7 +299,7 @@ void stateMachineTick(void)
 	/* ---- Fan control ----
 	 * Requirement item 13: temperature driven (40 C on / 35 C off, fixed
 	 * 50 % duty) and NOT tied to the on/off state any more. The power-on
-	 * self test is started by fanCtrlInit() and runs 3~5 s at full speed. */
+	 * self test is started by fanCtrlInit(): both fans, 5 s, full speed. */
 	fanCtrlUpdate();
 
 	/* ---- Grid/UPS indicators (PD2/PD3, global) ----

@@ -20,7 +20,7 @@
 #define FAN_ON_X10       400    /* any temp  >= 40.0 C -> both run  */
 #define FAN_OFF_X10      350    /* both temp <= 35.0 C -> both stop */
 #define FAN_DUTY_PCT      50    /* fixed duty (not RPM)            */
-#define FAN_SELFTEST_MS 4000    /* full-speed self test, 3~5 s     */
+#define FAN_SELFTEST_MS 5000    /* both fans full speed for 5 s    */
 
 typedef enum {
 	FAN_ST_SELFTEST = 0,
