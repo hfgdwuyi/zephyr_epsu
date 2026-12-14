@@ -160,6 +160,68 @@ static const char *systemName(smSystem_t sys)
  * sequence.txt T4: "不一致需强制 reset" (done after the outputs are cut). */
 static bool g_cfg_mismatch;
 
+
+/* ---- Digital input change log ----
+ * 打印所有输入信号的边沿（含变高与变低），例如 Alive 掉下去也会打印。
+ * 只在有变化时输出：DIN 0x.. +±bit 变化明细。 */
+static void smDinLog(uint32_t din, const char *sys)
+{
+	static uint32_t prev;
+	static bool     valid;
+
+	struct { int bit; const char *name; } const tab[] = {
+		{ DIN_GRID_MAIN_RELAY_STATUS, "grid_main_relay" },
+		{ DIN_ME_BOX_ERROR,           "mains_ok"        },
+		{ DIN_FAULT0, "fault0" }, { DIN_FAULT1, "fault1" },
+		{ DIN_FAULT2, "fault2" }, { DIN_FAULT3, "fault3" },
+		{ DIN_FAULT4, "fault4" }, { DIN_FAULT5, "fault5" },
+		{ DIN_FAULT6, "fault6" }, { DIN_TEMP_ALERT, "temp_alert" },
+		{ DIN_LED_PWR_24_ON,          "led_pwr_24_fb"   },
+		{ DIN_SYSTEM_ON_OFF,          "SYSTEM_ON_OFF"   },
+		{ DIN_SYSTEM_RESET,           "SYSTEM_RESET"    },
+		{ DIN_S1_SYSTEM_CONFIG,       "S1_CFG"          },
+		{ DIN_S2_SYSTEM_CONFIG,       "S2_CFG"          },
+		{ DIN_SOLO_SYSTEM_CONFIG,     "SOLO_CFG"        },
+		{ DIN_TROLLEY_CONNECTED,      "TROLLEY_CONN"    },
+		{ DIN_APP_HOST_ON,            "APP_HOST_ALIVE"  },
+		{ DIN_SMART_WHS_INDICATE,     "smart_whs"       },
+		{ DIN_DRAWER_INDICATE,        "drawer"          },
+		{ DIN_SMART_CTRL_WHS_SEARCH,  "smart_ctrl_whs"  },
+		{ DIN_IS_PC_ON,               "IS_PC_ALIVE"     },
+	};
+
+	if (valid && din == prev) {
+		return;
+	}
+
+	if (!valid) {
+		valid = true;
+		prev  = din;
+		printk("%s DIN: 0x%08X (initial)\n", sys, din);
+		return;
+	}
+
+	const uint32_t diff = din ^ prev;
+	char buf[160];
+	size_t off = 0;
+
+	buf[0] = '\0';
+	for (size_t i = 0; i < ARRAY_SIZE(tab); i++) {
+		const uint32_t m = BIT((uint32_t)tab[i].bit);
+
+		if ((diff & m) == 0U) {
+			continue;
+		}
+		off += (size_t)snprintk(buf + off, sizeof(buf) - off, "%s%s ",
+					((din & m) != 0U) ? "+" : "-", tab[i].name);
+		if (off >= sizeof(buf)) {
+			break;
+		}
+	}
+	printk("%s DIN: 0x%08X (%s)\n", sys, din, buf);
+	prev = din;
+}
+
 /* ==================== State numbering ==================== */
 /* Both state machines keep the same numbering for T0..T4 (see sm_s1.h/sm_s2.h),
  * so one test covers S1 and S2 alike. */
@@ -186,6 +248,9 @@ void stateMachineInit(void)
 void stateMachineTick(void)
 {
 	const uint32_t din = bspDinGetBitmap();   /* one input snapshot per tick */
+
+	/* 输入信号边沿日志：变高和变低都会打印（含 Alive 掉下去） */
+	smDinLog(din, (g_system == SYSTEM_S2) ? "S2" : "S1");
 
 	/* Main-mode decision (S1/S2 + solo):
 	 *   - The DIP pattern is sampled once per power-on/reset and latched. While
