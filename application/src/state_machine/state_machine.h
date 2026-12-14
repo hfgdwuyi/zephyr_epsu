@@ -172,6 +172,27 @@ static inline bool isAppHostOn(uint32_t din)
 #define SM_24V_AIN_CH   AIN_ADC_PDC0
 #define SM_24V_MIN_MV   2200U
 
+/* ---- Rail panel LEDs: light only above the measured thresholds ----
+ * 24 Vdc = R2 (adc_pdc0) > 22 V ; 230 Vac = R1 (adc_vin RMS) > 220 V */
+#define SM_24V_LED_MIN_MV   22000U
+#define SM_230V_LED_MIN_MV  220000U
+
+static inline bool sm24VLedOn(void)
+{
+	return sensorGetPhys(SM_24V_AIN_CH) > SM_24V_LED_MIN_MV;
+}
+
+static inline bool sm230VLedOn(void)
+{
+	extern uint32_t acMeterGetVinRmsMv(void);
+
+	return acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
+}
+
+/* Use these in the per-state LED sets instead of the raw bits. */
+#define LED_PWR24V_COND  (sm24VLedOn()  ? (uint64_t)LED_PWR24V_ON  : 0ULL)
+#define LED_PAC230V_COND (sm230VLedOn() ? (uint64_t)LED_PAC230V_ON : 0ULL)
+
 /*! Both rails present (24 Vdc and 230 Vac).
  *  sequence.txt: "若 PDM24V、230VAC 还没供电，继电器和 EFUSE 直接使能；
  *  若已供电，各 EFUSE 延时 100 ms ..." */
