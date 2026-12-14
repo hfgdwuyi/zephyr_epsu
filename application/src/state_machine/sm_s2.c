@@ -428,8 +428,10 @@ static void s2OutputShutdown(uint32_t din)
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
 	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
 	/* T4: 2 Hz while waiting for Alive, 0.5 Hz once they are low */
-	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_0HZ5
-					     : INDICATOR_BLINK_2HZ);
+	/* 用相位而不是实时 Alive 决定：负载切断（DC_OFF）后固定 0.5 Hz，
+	 * 之前用 !ispc && !apphost，Alive 抖动会让模式在 0.5/2 Hz 之间反复跳。 */
+	indicatorSetMode((s2_t4_phase == S2_T4_DC_OFF) ? INDICATOR_BLINK_0HZ5
+							    : INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -486,32 +488,6 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	s2Output(st, din);
 }
 
-
-/* ---- Full output log: every output group of the current state ----
- * Prints one line whenever the relay / LED / driver bitmaps or the indication
- * mode change, so a host PC can reconstruct the complete output state. */
-static void s2OutLog(smS2State_t st)
-{
-	static uint64_t pr, pl, pd;
-	static int      pm = -1;
-	static bool     valid;
-
-	const uint64_t all = bspDoutGetBitmap();
-	const uint64_t r   = all & SM_RELAY_ALL;
-	const uint64_t l   = all & SM_LED_ALL;
-	const uint64_t d   = all & SM_DRV_ALL;
-	const int      m   = (int)indicatorGetMode();
-
-	if (valid && r == pr && l == pl && d == pd && m == pm) {
-		return;
-	}
-	valid = true;
-	pr = r; pl = l; pd = d; pm = m;
-
-	printk("S2 %s out: r=0x%016llX l=0x%016llX d=0x%016llX ind=%s\n",
-	       s2StateName(st), (unsigned long long)r, (unsigned long long)l,
-	       (unsigned long long)d, indicatorGetModeName());
-}
 
 /* ==================== Public API ==================== */
 
@@ -608,7 +584,6 @@ smS2State_t smS2Tick(uint32_t din)
 		s2_onoff_acted       = false;
 		s2EnterState(SM_S2_RESET, din);
 		s2_prev_din = din;
-	s2OutLog(s2_state);
 		return s2_state;
 	}
 
@@ -618,7 +593,6 @@ smS2State_t smS2Tick(uint32_t din)
 			s2EnterState(mains ? SM_S2_STANDBY : SM_S2_OFF_NO_MAINS, din);
 		}
 		s2_prev_din = din;
-	s2OutLog(s2_state);
 		return s2_state;
 	}
 
@@ -627,7 +601,6 @@ smS2State_t smS2Tick(uint32_t din)
 	if (onoff_long) {
 		s2EnterState(SM_S2_SW_RESET, din);
 		s2_prev_din = din;
-	s2OutLog(s2_state);
 		return s2_state;
 	}
 
@@ -637,7 +610,6 @@ smS2State_t smS2Tick(uint32_t din)
 			s2EnterState(mains ? SM_S2_STANDBY : SM_S2_OFF_NO_MAINS, din);
 		}
 		s2_prev_din = din;
-	s2OutLog(s2_state);
 		return s2_state;
 	}
 
@@ -707,7 +679,6 @@ smS2State_t smS2Tick(uint32_t din)
 	bspDoutSetBitmap(BIT64(DOUT_LED_S2_SOLO_SYS), s2_solo);
 
 	s2_prev_din = din;
-	s2OutLog(s2_state);
 	return s2_state;
 }
 
