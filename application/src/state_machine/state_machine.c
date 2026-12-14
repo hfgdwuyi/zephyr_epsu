@@ -352,9 +352,15 @@ void stateMachineTick(void)
 	 * ("爆闪") panel LED. */
 
 	/* ---- IS_PC / APP_HOST indicators (PD7/PD12, global) ----
- * Follow the inputs: IS_PC_ON active -> PD7; APP_HOST_ON active -> PD12. */
-	bspDoutSetBitmap(LED_IS_PC_ON, isPcOn(din));               /* PD7  */
-	bspDoutSetBitmap(LED_APP_HOST_ON, isAppHostOn(din));       /* PD12 */
+	 * 只有在开机（T2 运行）、UPS（T3）或关机过程（T4，PC 还在关）时才
+	 * 跟随 Alive 输入点亮；待机/复位等状态下必须熄灭，否则上电后只要
+	 * Alive 有效就会亮，看起来像已经开机。 */
+	const bool pc_leds_live = (state == (int)SM_S1_RUN) ||
+				  (state == (int)SM_S1_UPS) ||
+				  (state == (int)SM_S1_SHUTDOWN);
+
+	bspDoutSetBitmap(LED_IS_PC_ON,    pc_leds_live && isPcOn(din));      /* PD7  */
+	bspDoutSetBitmap(LED_APP_HOST_ON, pc_leds_live && isAppHostOn(din)); /* PD12 */
 
 	/* ---- Shutdown (T4) re-arms the DIP decision ----
 	 * A DIP change while the unit is powered on must not switch the system;
