@@ -10,6 +10,9 @@
 #ifndef SM_TIMING_H
 #define SM_TIMING_H
 
+/* ---- Configuration re-check (standby) ---- */
+#define SM_CFG_RECHECK_MS   200U   /* DIP must differ stably this long */
+
 /* ---- T0 standby: K3/K10 close 10 s after PDM power-up ---- */
 #define SM_T0_RELAY_DELAY_MS 10000U
 

@@ -36,6 +36,7 @@
 #include "sensor.h"     /* sensorGetPhys() */
 #include "indicator.h"  /* config-error / on-off-key indicator feedback */
 #include "state_machine.h"
+#include "sm_timing.h"
 #include "ac_meter.h"
 #include "sm_s1.h"
 #include "sm_s2.h"
@@ -332,17 +333,31 @@ void stateMachineTick(void)
 	 * 运行中（T2/T3）不检查，符合"运行过程中不检查跳线"。 */
 	if (g_system_locked &&
 	    g_prev_state != (int)SM_S1_RUN && g_prev_state != (int)SM_S1_UPS) {
+		static bool    s_diff;
+		static int64_t s_diff_ms;
+
 		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
 		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
 		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
 				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
+		const int64_t now_ms = k_uptime_get();
 
-		if (!same) {
-			g_system_locked  = false;
-			g_pending        = SYSTEM_NONE;
-			g_pending_timing = false;
-			printk("STATEMACHINE: config changed (s1=%d s2=%d) -> re-detect\n",
-			       (int)live_s1, (int)live_s2);
+		if (same) {
+			s_diff = false;      /* back to the latched pattern: cancel */
+		} else {
+			if (!s_diff) {
+				s_diff    = true;
+				s_diff_ms = now_ms;
+			} else if ((now_ms - s_diff_ms) >= SM_CFG_RECHECK_MS) {
+				/* 只有 DIP 稳定不一致 200 ms 才解锁重判，
+				 * 避免输入抖动把系统打成 none 而"无法开机"。 */
+				s_diff           = false;
+				g_system_locked  = false;
+				g_pending        = SYSTEM_NONE;
+				g_pending_timing = false;
+				printk("STATEMACHINE: config changed (s1=%d s2=%d) -> re-detect\n",
+				       (int)live_s1, (int)live_s2);
+			}
 		}
 	}
 
