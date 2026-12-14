@@ -553,6 +553,7 @@ class SerialGuiApp:
         if m:
             text.configure(state=tk.NORMAL)
             text.insert(tk.END, m.group(0).strip() + "\n", "state")
+            self._need_full = True   # 紧跟的 out: 行要打印该状态的完整输出
             self._trim_log(text); text.see(tk.END)
             text.configure(state=tk.DISABLED)
             return
@@ -583,6 +584,23 @@ class SerialGuiApp:
             cur = (int(m["r"], 16), int(m["l"], 16), int(m["d"], 16))
             prev = getattr(self, "_prev_out", None)
             self._prev_out = cur
+            if getattr(self, "_need_full", False):
+                self._need_full = False
+                def names(mask, table):
+                    return " ".join(n for b, n in sorted(table.items())
+                                    if mask & (1 << b)) or "(none)"
+                text.configure(state=tk.NORMAL)
+                text.insert(tk.END,
+                            "    REL: {}\n    LED: {}   ind={}\n".format(
+                                names(cur[0], DOUT_NAME_BY_BIT),
+                                names(cur[1], DOUT_NAME_BY_BIT),
+                                m["ind"]), "outdetail")
+                self._prev_out = cur
+                self._prev_ind = m["ind"]
+                self._trim_log(text); text.see(tk.END)
+                text.configure(state=tk.DISABLED)
+                return
+
             if prev is None:
                 return
             parts = []
