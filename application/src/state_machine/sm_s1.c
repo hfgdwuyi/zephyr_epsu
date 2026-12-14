@@ -177,7 +177,7 @@ static void s1OutputStandby(uint32_t din)
 	 * PPT-section 22 groups K01/PH1 with the direct-controlled signals. */
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;   /* MCU 路不使能 */
 	}
 
 	doutWrite(SM_RELAY_ALL, relay);
@@ -249,11 +249,11 @@ static void s1OutputRunTrolley(uint32_t din)
 
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
-		drv |= (DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC);
+		drv |= (DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC);   /* MCU 路不使能 */
 	}
 	else{
 		led &= ~LED_TROLLEY_CONNECTED;
-		drv &= ~(DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC);
+		drv &= ~(DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC);
 	}
 
 	doutWrite(SM_LED_ALL, led);
@@ -360,7 +360,7 @@ static void s1OutputUps(uint32_t din)
 			drv  |= DRV_IS_PC_SITE | DRV_APP_HOST;
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
-				drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+				drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;   /* MCU 路不使能 */
 			}
 			doutWrite(SM_RELAY_ALL, relay);
 			s1RelayLog("T3", relay);
