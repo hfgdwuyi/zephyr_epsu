@@ -42,6 +42,9 @@ void indicatorSetMode(indicatorMode_t mode);
 /*! Current indicator mode */
 indicatorMode_t indicatorGetMode(void);
 
+/*! Human-readable name of the current indication mode (for logging) */
+const char *indicatorGetModeName(void);
+
 /*! Double the breathing frequency (true while the on/off key is held) */
 void indicatorSetBreathFast(bool fast);
 

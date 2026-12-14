@@ -43,6 +43,20 @@ indicatorMode_t indicatorGetMode(void)
 	return indicator_mode;
 }
 
+const char *indicatorGetModeName(void)
+{
+	switch (indicator_mode) {
+	case INDICATOR_OFF:        return "OFF";
+	case INDICATOR_BREATH:     return "BREATH_4s";
+	case INDICATOR_ON:         return "ON";
+	case INDICATOR_MANUAL:     return "MANUAL";
+	case INDICATOR_BLINK_0HZ5: return "BLINK_0.5Hz";
+	case INDICATOR_BLINK_2HZ:  return "BLINK_2Hz";
+	case INDICATOR_BLINK_5HZ:  return "BLINK_5Hz";
+	default:                   return "?";
+	}
+}
+
 void indicatorSetBreathFast(bool fast)
 {
 	indicator_breath_fast = fast;
