@@ -620,11 +620,13 @@ class SerialGuiApp:
                     lo = [n for b, n in sorted(table.items())
                           if not (mask & (1 << b)) and n not in HIDDEN_DOUT
                           and _group_of(n) == want]
-                    return ("HIGH: " + (" ".join(hi) if hi else "(none)") +
-                            "  |  LOW: " + (" ".join(lo) if lo else "(none)"))
+                    tag = "REL " if which == 0 else "LED "
+                    return ("    {}HIGH: {}\n    {}LOW : {}".format(
+                        tag, " ".join(hi) if hi else "(none)",
+                        tag, " ".join(lo) if lo else "(none)"))
                 text.configure(state=tk.NORMAL)
                 text.insert(tk.END,
-                            "    REL {}\n    LED {}   ind={}\n".format(
+                            "{}\n{}\n    ind={}\n".format(
                                 hi_lo(cur[0], DOUT_NAME_BY_BIT, 0),
                                 hi_lo(cur[1], DOUT_NAME_BY_BIT, 1),
                                 m["ind"]), "outdetail")
