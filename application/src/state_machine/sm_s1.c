@@ -284,7 +284,7 @@ static void s1OutputRun(uint32_t din)
 	/* sequence.txt T2 K列: 若 PDM24V/230VAC 已供电，各 EFUSE 延时 100 ms、
 	 * 其他 PAC 继电器延时 100 ms（K4/K5 由下面的 trolley 序列延时 3 s）；
 	 * 若还没供电则直接使能。用 24 V 采样作为"已供电"判据。 */
-	const bool     rails_ready = is24VOk();
+	const bool     rails_ready = smRailsReady();
 	const uint64_t relay_full  = S1_RUN_RELAY;
 	uint64_t       relay       = relay_full;
 

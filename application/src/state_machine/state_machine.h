@@ -168,8 +168,22 @@ static inline bool isAppHostOn(uint32_t din)
 /* ==================== 24V output OK (AIN_ADC_PDC0 / PA6) ==================== */
 /* Precondition for power-on / normal shutdown: 24V output OK (scaled mV).
  * Threshold must be calibrated for the actual hardware. */
+/* Rails: 24 Vdc = R2 (3_c) -> adc_pdc0 ; 230 Vac = R1 (2_c) -> adc_vin */
 #define SM_24V_AIN_CH   AIN_ADC_PDC0
 #define SM_24V_MIN_MV   2200U
+
+/*! Both rails present (24 Vdc and 230 Vac).
+ *  sequence.txt: "若 PDM24V、230VAC 还没供电，继电器和 EFUSE 直接使能；
+ *  若已供电，各 EFUSE 延时 100 ms ..." */
+static inline bool smRailsReady(void);
+
+static inline bool smRailsReady(void)
+{
+	/* 230 Vac 用 AC 采样通道 R1(adc_vin) 的过零/存在判定，
+	 * 24 Vdc 用 R2(adc_pdc0) 的电压阈值判定 */
+	extern bool acMeterAcPresent(void);
+	return acMeterAcPresent() && (sensorGetPhys(SM_24V_AIN_CH) >= SM_24V_MIN_MV);
+}
 
 static inline bool is24VOk(void)
 {
