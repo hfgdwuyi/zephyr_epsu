@@ -261,13 +261,16 @@ static void s2OutputRunTrolley(uint32_t din)
 		bspDoutSetBitmap(K5, false);
 		s2_k5_state = 0U;
 	} else if (s2_k5_state == 0U) {
-		s2_k5_state = 1U;               /* confirmed -> start the 2 s window */
+		s2_k5_state = 1U;               /* confirmed -> start the delay window */
 		s2_k5_ms    = k_uptime_get();
+		printk("S2 T2: PAC2(K5) waiting %u ms\n", (unsigned)S2_K5_STEP_MS);
 	} else if (s2_k5_state == 1U &&
 		   (k_uptime_get() - s2_k5_ms) >= S2_K5_STEP_MS) {
 		/* +2 s -> close PAC2, unless the APP_HOST never answered */
 		bspDoutSetBitmap(K5, !s2_alive_apphost_fault);
 		s2_k5_state = 2U;
+		printk("S2 T2: PAC2(K5) ON (+%lld ms, apphost_fault=%d)\n",
+		       k_uptime_get() - s2_k5_ms, (int)s2_alive_apphost_fault);
 	}
 }
 

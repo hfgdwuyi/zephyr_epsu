@@ -57,6 +57,6 @@
  *  其他 PAC 继电器延时 100 ms；未供电则直接使能" */
 #define SM_EFUSE_STAGGER_MS  100U
 #define SM_PAC_OTHER_MS      100U
-#define SM_PAC_STAGGER_MS   5000U   /* K4(K4->K5) / S2 K5: +5 s */
+#define SM_PAC_STAGGER_MS   3000U   /* K4->K5 / S2 K5: +3 s */
 
 #endif /* SM_TIMING_H */

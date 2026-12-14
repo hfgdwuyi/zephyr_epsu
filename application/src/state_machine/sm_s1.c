@@ -272,10 +272,14 @@ static void s1OutputRunTrolley(uint32_t din)
 		bspDoutSetBitmap(K4, true);
 		s1_k45_state = 1U;
 		s1_k45_ms = k_uptime_get();
+		printk("S1 T2: K4(PAC1) ON, waiting %u ms for K5\n",
+		       (unsigned)S1_K45_STEP_MS);
 	} else if (s1_k45_state == 1U &&
 		   (k_uptime_get() - s1_k45_ms) >= S1_K45_STEP_MS) {
 		bspDoutSetBitmap(K5, true);
 		s1_k45_state = 2U;
+		printk("S1 T2: K5(PAC2) ON (+%lld ms)\n",
+		       k_uptime_get() - s1_k45_ms);
 	}
 }
 
