@@ -243,9 +243,7 @@ static void s1OutputRunTrolley(uint32_t din)
 	if (!s1_alive_ispc_fault) {
 		drv |= DRV_IS_PC_SITE;
 	}
-	if (!s1_alive_apphost_fault) {
-		drv |= DRV_APP_HOST;
-	}
+	/* sequence.txt 原表注：S1 没有 DRV_APP_HOST_SITE_ON 这个信号，不使能。 */
 
 	if (trolley) {
 		led |= LED_TROLLEY_CONNECTED;
@@ -321,7 +319,7 @@ static void s1OutputRun(uint32_t din)
 /* UPS mode (md T3: mains lost after power-on). Base S1_UPS_RELAY (K2,K10) plus
  * the conditional outputs (same one-way latch as T0/T4):
  *   IS_PC_ON    high -> K9 | K11 + DRV_IS_PC_SITE ; low -> all three off
- *   APP_HOST_ON high -> K13      + DRV_APP_HOST   ; low -> both off
+ *   APP_HOST_ON high -> K13      (S1 无 APP_HOST_SITE_ON); low -> off
  * LED_SYSTEM_ON is enabled in T3 as well (same as T2). */
 /* T3 sub-sequence (sequence.txt):
  *   running-on-UPS : K2|K10 only, Site_ON stays HIGH, LED 2 Hz;
@@ -357,7 +355,7 @@ static void s1OutputUps(uint32_t din)
 		} else {
 			/* Still running on UPS: Site_ON HIGH, K2|K10 only. */
 			relay = S1_UPS_RELAY;
-			drv  |= DRV_IS_PC_SITE | DRV_APP_HOST;
+			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
 				drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;   /* MCU 路不使能 */
