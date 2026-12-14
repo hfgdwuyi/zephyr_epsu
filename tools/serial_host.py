@@ -161,6 +161,8 @@ OUT_STATE_REGEX = re.compile(
 DIN_NAME_BY_BIT = {bit: name for bit, _pin, name in DIN_PINS}
 DIN_SNAPSHOT_REGEX = re.compile(r"din=0x([0-9A-Fa-f]+)")
 STATE_LINE_REGEX = re.compile(r"S[12]:\s*->\s*\S.*$")
+#   SM ind=ON (was BLINK_2Hz)
+IND_MODE_REGEX = re.compile(r"SM ind=(?P<cur>\S+)\s*\(was\s+(?P<prev>\S+)\)")
 
 # 与状态机相关的输入信号（固件 DIN 日志里的名字）
 # 不显示的调试/看门狗信号
@@ -565,6 +567,15 @@ class SerialGuiApp:
     def append_rx(self, message: str) -> None:
         text = getattr(self, "log_text", None)
         if text is None:
+            return
+
+        # 0) 指示灯模式变化
+        m = IND_MODE_REGEX.search(message)
+        if m:
+            text.configure(state=tk.NORMAL)
+            text.insert(tk.END, "    ind: {} -> {}\n".format(m["prev"], m["cur"]), "outdetail")
+            self._trim_log(text); text.see(tk.END)
+            text.configure(state=tk.DISABLED)
             return
 
         # 0) 状态迁移：S1: -> RUN (T2) / S2: -> STANDBY (T0) 等

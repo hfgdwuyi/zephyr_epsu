@@ -248,6 +248,20 @@ void stateMachineTick(void)
 {
 	const uint32_t din = bspDinGetBitmap();   /* one input snapshot per tick */
 
+	/* 指示灯模式变化单独打印一行（例如开机 20 s 后 2Hz -> 长亮） */
+	{
+		static int         prev_mode = -1;
+		static const char *prev_name = "-";
+		const int          mode = (int)indicatorGetMode();
+		const char        *name = indicatorGetModeName();
+
+		if (mode != prev_mode) {
+			printk("SM ind=%s (was %s)\n", name, prev_name);
+			prev_mode = mode;
+			prev_name = name;
+		}
+	}
+
 	/* 输入信号边沿日志：变高和变低都会打印（含 Alive 掉下去） */
 	smDinLog(din, (g_system == SYSTEM_S2) ? "S2" : "S1");
 
