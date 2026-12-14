@@ -564,6 +564,34 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 }
 
 
+
+/* ---- Full output log: every output group of the current state ----
+ * 状态变化或任一输出/指示灯模式改变时打印一行，供上位机还原完整输出状态：
+ *   S1 RUN (T2) out: r=0x.. l=0x.. d=0x.. ind=BLINK_2Hz
+ */
+static void s1OutLog(smS1State_t st)
+{
+	static uint64_t pr, pl, pd;
+	static int      pm = -1;
+	static bool     valid;
+
+	const uint64_t all = bspDoutGetBitmap();
+	const uint64_t r   = all & SM_RELAY_ALL;
+	const uint64_t l   = all & SM_LED_ALL;
+	const uint64_t d   = all & SM_DRV_ALL;
+	const int      m   = (int)indicatorGetMode();
+
+	if (valid && r == pr && l == pl && d == pd && m == pm) {
+		return;
+	}
+	valid = true;
+	pr = r; pl = l; pd = d; pm = m;
+
+	printk("S1 %s out: r=0x%016llX l=0x%016llX d=0x%016llX ind=%s\n",
+	       s1StateName(st), (unsigned long long)r, (unsigned long long)l,
+	       (unsigned long long)d, indicatorGetModeName());
+}
+
 /* ==================== Public API ==================== */
 
 static const char *s1StateName(smS1State_t st)
@@ -657,6 +685,7 @@ smS1State_t smS1Tick(uint32_t din)
 		s1_onoff_acted       = false;
 		s1EnterState(SM_S1_RESET, din);
 		s1_prev_din = din;
+	s1OutLog(s1_state);
 		return s1_state;
 	}
 
@@ -666,6 +695,7 @@ smS1State_t smS1Tick(uint32_t din)
 			s1EnterState(mains ? SM_S1_STANDBY : SM_S1_OFF_NO_MAINS, din);
 		}
 		s1_prev_din = din;
+	s1OutLog(s1_state);
 		return s1_state;
 	}
 
@@ -674,6 +704,7 @@ smS1State_t smS1Tick(uint32_t din)
 	if (onoff_long) {
 		s1EnterState(SM_S1_SW_RESET, din);
 		s1_prev_din = din;
+	s1OutLog(s1_state);
 		return s1_state;
 	}
 
@@ -683,6 +714,7 @@ smS1State_t smS1Tick(uint32_t din)
 			s1EnterState(mains ? SM_S1_STANDBY : SM_S1_OFF_NO_MAINS, din);
 		}
 		s1_prev_din = din;
+	s1OutLog(s1_state);
 		return s1_state;
 	}
 
@@ -759,6 +791,7 @@ smS1State_t smS1Tick(uint32_t din)
 	bspDoutSetBitmap(BIT64(DOUT_LED_S1_SYS_ON), true);
 
 	s1_prev_din = din;
+	s1OutLog(s1_state);
 	return s1_state;
 }
 
