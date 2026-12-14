@@ -296,7 +296,9 @@ static void s1OutputRun(uint32_t din)
 	uint64_t       relay       = relay_full;
 
 	if (rails_ready && (k_uptime_get() - s1_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
-		relay = 0ULL;                  /* 等 100 ms 再上电 */
+		/* 等 100 ms 再上电，但 K3/K10（充电回路）在待机时就已闭合，
+		 * 必须保持，否则它们会"掉一次再合"，看起来像重复使能。 */
+		relay = (K3 | K10);
 	}
 
 	s1CheckAliveTimeout(din);
