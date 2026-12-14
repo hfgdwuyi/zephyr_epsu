@@ -166,6 +166,16 @@ STATE_LINE_REGEX = re.compile(r"S[12]:\s*->\s*\S.*$")
 # 不显示的调试/看门狗信号
 HIDDEN_DOUT = {"wdi", "dbg_led0", "dbg_led1", "dbg_led2"}
 
+def _group_of(name: str) -> str:
+    """按名字判断该位属于哪个输出组，避免 REL 里列出 LED/DRV 的位。"""
+    if name.startswith("led_"):
+        return "LED"
+    if name.startswith("drv_") or name.startswith("mains_connected_"):
+        return "DRV"
+    if name.endswith("_en") or name.endswith("_drv"):
+        return "REL"
+    return "?"
+
 SM_RELEVANT_DIN = {
     "IS_PC_ALIVE", "APP_HOST_ALIVE", "TROLLEY_CONN", "SYSTEM_RESET",
     "S1_CFG", "S2_CFG", "SOLO_CFG", "mains_ok", "grid_main_relay",
@@ -173,7 +183,7 @@ SM_RELEVANT_DIN = {
 DOUT_NAME_BY_BIT = {bit: name for bit, _pin, name in DOUT_PINS}
 
 
-def _changed_names(prev: int, cur: int, table: dict) -> str:
+def _changed_names(prev: int, cur: int, table: dict, want: str = "?") -> str:
     out = []
     for bit in range(64):
         m = 1 << bit
@@ -602,18 +612,21 @@ class SerialGuiApp:
             self._prev_out = cur
             if getattr(self, "_need_full", False):
                 self._need_full = False
-                def hi_lo(mask, table):
+                def hi_lo(mask, table, which):
+                    want = "REL" if which == 0 else "LED"
                     hi = [n for b, n in sorted(table.items())
-                          if (mask & (1 << b)) and n not in HIDDEN_DOUT]
+                          if (mask & (1 << b)) and n not in HIDDEN_DOUT
+                          and _group_of(n) == want]
                     lo = [n for b, n in sorted(table.items())
-                          if not (mask & (1 << b)) and n not in HIDDEN_DOUT]
+                          if not (mask & (1 << b)) and n not in HIDDEN_DOUT
+                          and _group_of(n) == want]
                     return ("HIGH: " + (" ".join(hi) if hi else "(none)") +
                             "  |  LOW: " + (" ".join(lo) if lo else "(none)"))
                 text.configure(state=tk.NORMAL)
                 text.insert(tk.END,
                             "    REL {}\n    LED {}   ind={}\n".format(
-                                hi_lo(cur[0], DOUT_NAME_BY_BIT),
-                                hi_lo(cur[1], DOUT_NAME_BY_BIT),
+                                hi_lo(cur[0], DOUT_NAME_BY_BIT, 0),
+                                hi_lo(cur[1], DOUT_NAME_BY_BIT, 1),
                                 m["ind"]), "outdetail")
                 self._prev_out = cur
                 self._prev_ind = m["ind"]
@@ -626,7 +639,8 @@ class SerialGuiApp:
             parts = []
             for idx, label, table in ((0, "REL", DOUT_NAME_BY_BIT),
                                       (1, "LED", DOUT_NAME_BY_BIT)):
-                diff = _changed_names(prev[idx], cur[idx], table)
+                want = "REL" if idx == 0 else "LED"
+                diff = _changed_names(prev[idx], cur[idx], table, want)
                 if diff:
                     parts.append("{}: {}".format(label, diff))
             ind_prev = getattr(self, "_prev_ind", None)
