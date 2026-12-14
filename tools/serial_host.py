@@ -599,14 +599,16 @@ class SerialGuiApp:
             self._prev_out = cur
             if getattr(self, "_need_full", False):
                 self._need_full = False
-                def names(mask, table):
-                    return " ".join(n for b, n in sorted(table.items())
-                                    if mask & (1 << b)) or "(none)"
+                def hi_lo(mask, table):
+                    hi = [n for b, n in sorted(table.items()) if mask & (1 << b)]
+                    lo = [n for b, n in sorted(table.items()) if not (mask & (1 << b))]
+                    return ("HIGH: " + (" ".join(hi) if hi else "(none)") +
+                            "  |  LOW: " + (" ".join(lo) if lo else "(none)"))
                 text.configure(state=tk.NORMAL)
                 text.insert(tk.END,
-                            "    REL: {}\n    LED: {}   ind={}\n".format(
-                                names(cur[0], DOUT_NAME_BY_BIT),
-                                names(cur[1], DOUT_NAME_BY_BIT),
+                            "    REL {}\n    LED {}   ind={}\n".format(
+                                hi_lo(cur[0], DOUT_NAME_BY_BIT),
+                                hi_lo(cur[1], DOUT_NAME_BY_BIT),
                                 m["ind"]), "outdetail")
                 self._prev_out = cur
                 self._prev_ind = m["ind"]
