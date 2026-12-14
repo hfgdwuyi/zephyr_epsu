@@ -322,10 +322,16 @@ void stateMachineTick(void)
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
 
-	/* ---- 开机时再检测一次配置（PPT-16 规则4 / 需求：上电和开机各检测一次）----
-	 * 进入 RUN 的那一刻比较实时 DIP 与已锁存模式，不一致则解锁重新采样，
-	 * 让配置状态被刷新（随后按新配置运行或进入配置错误态）。 */
-	if ((state == (int)SM_S1_RUN) && g_prev_state != state && g_system_locked) {
+	/* ---- 配置二次检测（上电一次 + 待机期间实时刷新）----
+	 * 需求：上电检测完成后进入指定模式；若此后跳线发生变化（例如 S1、S2
+	 * 同时接入这种非法组合），再次开机必须不能开机，而应处于错误状态。
+	 * 原实现只在"进入 RUN 那一 tick"比较，此时已经开机（继电器已闭合），
+	 * 太晚。现在改为：只要不在 RUN/UPS（即待机、关机、复位、错误态），
+	 * 每 tick 都实时比较 DIP 与锁存模式，不一致立刻解锁重新采样，
+	 * 于是非法组合会在按键之前就被判成配置错误。
+	 * 运行中（T2/T3）不检查，符合"运行过程中不检查跳线"。 */
+	if (g_system_locked &&
+	    g_prev_state != (int)SM_S1_RUN && g_prev_state != (int)SM_S1_UPS) {
 		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
 		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
 		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
@@ -335,7 +341,8 @@ void stateMachineTick(void)
 			g_system_locked  = false;
 			g_pending        = SYSTEM_NONE;
 			g_pending_timing = false;
-			printk("STATEMACHINE: config changed before power-on -> re-detect\n");
+			printk("STATEMACHINE: config changed (s1=%d s2=%d) -> re-detect\n",
+			       (int)live_s1, (int)live_s2);
 		}
 	}
 
