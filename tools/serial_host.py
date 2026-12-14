@@ -190,7 +190,10 @@ def _changed_names(prev: int, cur: int, table: dict, want: str = "?") -> str:
     for bit in range(64):
         m = 1 << bit
         if (prev ^ cur) & m:
-            out.append(("{}+{}".format if cur & m else "{}-{}").format("", table.get(bit, "bit%d" % bit)))
+            name = table.get(bit, "bit%d" % bit)
+            if name in HIDDEN_DOUT or _group_of(name) != want:
+                continue
+            out.append(("+" if cur & m else "-") + name)
     return " ".join(out)
 
 DIN_REGEX = re.compile(r"^din=0x([0-9A-Fa-f]+)$")
