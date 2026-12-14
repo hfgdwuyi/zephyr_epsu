@@ -159,6 +159,42 @@ static const char *systemName(smSystem_t sys)
  * sequence.txt T4: "不一致需强制 reset" (done after the outputs are cut). */
 static bool g_cfg_mismatch;
 
+/* ---- Debounce for the rail LEDs ----
+ * The 24 V feedback input and acMeterAcPresent() can chatter around their
+ * thresholds; writing the LED every 1 ms tick then makes it flicker
+ * ("爆闪"). A state must be stable for SM_LED_DEBOUNCE_MS before it is
+ * applied to the panel LED. */
+#define SM_LED_DEBOUNCE_MS 500
+
+typedef struct {
+	bool    state;     /* applied output */
+	bool    last_raw;  /* last raw sample */
+	int64_t since;     /* when last_raw was first seen */
+	bool    valid;
+} smLedDeb_t;
+
+static smLedDeb_t g_led24;
+static smLedDeb_t g_led230;
+
+static bool smLedDebounce(smLedDeb_t *d, bool raw, int64_t now)
+{
+	if (!d->valid) {
+		d->valid = true;
+		d->state = raw;
+		d->last_raw = raw;
+		d->since = now;
+		return d->state;
+	}
+	if (raw != d->last_raw) {
+		d->last_raw = raw;
+		d->since = now;
+	}
+	if ((now - d->since) >= SM_LED_DEBOUNCE_MS) {
+		d->state = raw;
+	}
+	return d->state;
+}
+
 /* ==================== State numbering ==================== */
 /* Both state machines keep the same numbering for T0..T4 (see sm_s1.h/sm_s2.h),
  * so one test covers S1 and S2 alike. */
@@ -342,12 +378,14 @@ void stateMachineTick(void)
 	/* ---- PWR_24V / PAC230V panel LEDs follow the measured rails ----
 	 * sequence.txt: "LED_PWR_24_ON（需采样对应输入）"、
 	 * "LED_PAC230V_ON（需采样对应输入）". */
-	const bool leds_live = (state != (int)SM_S1_OFF_NO_MAINS);
+	const bool    leds_live = (state != (int)SM_S1_OFF_NO_MAINS);
+	const int64_t led_now   = k_uptime_get();
+	const bool    led24     = smLedDebounce(&g_led24,
+					(din & BIT(DIN_LED_PWR_24_ON)) != 0U, led_now);
+	const bool    led230    = smLedDebounce(&g_led230, acMeterAcPresent(), led_now);
 
-	bspDoutSetBitmap(BIT64(DOUT_LED_PWR_24V_ON),
-			 leds_live && ((din & BIT(DIN_LED_PWR_24_ON)) != 0U));
-	bspDoutSetBitmap(BIT64(DOUT_LED_PAC230V_ON),
-			 leds_live && acMeterAcPresent());
+	bspDoutSetBitmap(BIT64(DOUT_LED_PWR_24V_ON),  leds_live && led24);
+	bspDoutSetBitmap(BIT64(DOUT_LED_PAC230V_ON),  leds_live && led230);
 
 	/* ---- IS_PC / APP_HOST indicators (PD7/PD12, global) ----
  * Follow the inputs: IS_PC_ON active -> PD7; APP_HOST_ON active -> PD12. */
