@@ -378,10 +378,14 @@ static void s1OutputUps(uint32_t din)
 		s1_t3_phase = S1_T3_DONE;
 	}
 
-	/* WAIT_ALIVE / DC_WAIT keep the DC rails so the PCs can finish;
-	 * DONE cuts everything (including the UPS input). */
-	relay = (s1_t3_phase == S1_T3_DONE) ? 0ULL
-	      : (K8_1 | K9 | K11 | K12 | K13);
+	/* WAIT_ALIVE / DC_WAIT: keep the UPS rail (K2) and the charge output (K10)
+	 * plus the loads the PCs still need; DONE cuts everything, including the
+	 * UPS input ("完成关机后，切断UPS输入"). */
+	if (s1_t3_phase == S1_T3_DONE) {
+		relay = 0ULL;
+	} else {
+		relay = S1_UPS_RELAY | K8_1 | K9 | K11 | K12 | K13;
+	}
 
 	if (trolley && s1_t3_phase == S1_T3_DONE) {
 		led &= ~LED_TROLLEY_CONNECTED;
@@ -407,9 +411,11 @@ enum {
 	S1_T4_DC_OFF,           /* open every DC output                           */
 };
 
-/* K2..K7 are AC relays; K8_1/K8_2/K9..K13 are efuse (DC) enables. */
-#define S1_T4_AC_RELAYS (K2 | K3 | K4 | K5 | K6 | K7)
-#define S1_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
+/* sequence.txt T4: "K3 ON（UPS Charge）；K10 ON（PDC5 Charge）；其余 /"
+ *  => K3/K10 在 T4 全程保持 ON（充电回路不能断）；
+ *     只有 K8_1/K9/K11/K12/K13 等负载在 Alive 掉电 300 ms 后关断。 */
+#define S1_T4_KEEP      (K3 | K10)
+#define S1_T4_DC_RELAYS (K8_1 | K9 | K11 | K12 | K13)
 
 static uint8_t s1_t4_phase;
 static int64_t s1_t4_phase_ms;
@@ -436,7 +442,7 @@ static void s1OutputShutdown(uint32_t din)
 	case S1_T4_WAIT_ALIVE:
 		/* Requirement item 9 (2026-12-10): AC and DC stay on while the PCs
 		 * shut down; Site_ON is already low. */
-		relay = S1_T4_AC_RELAYS | S1_T4_DC_RELAYS;
+		relay = S1_T4_KEEP | S1_T4_DC_RELAYS;
 
 		if (ispc && !s1_t4_ispc_timedout &&
 		    t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
@@ -457,12 +463,12 @@ static void s1OutputShutdown(uint32_t din)
 		break;
 
 	case S1_T4_AC_OFF:
-		relay = S1_T4_DC_RELAYS;               /* AC opened, DC still on */
+		relay = S1_T4_KEEP | S1_T4_DC_RELAYS;               /* AC opened, DC still on */
 		s1T4SetPhase(S1_T4_DC_WAIT);
 		break;
 
 	case S1_T4_DC_WAIT:
-		relay = S1_T4_DC_RELAYS;
+		relay = S1_T4_KEEP | S1_T4_DC_RELAYS;
 		if (now - s1_t4_phase_ms >= (int64_t)SM_DC_OFF_DELAY_MS) {
 			s1T4SetPhase(S1_T4_DC_OFF);
 		}
@@ -470,7 +476,8 @@ static void s1OutputShutdown(uint32_t din)
 
 	case S1_T4_DC_OFF:
 	default:
-		relay = 0;
+		/* 负载已切断，但 K3/K10（充电）保持，直到再次开机或市电丢失 */
+		relay = S1_T4_KEEP;
 		break;
 	}
 

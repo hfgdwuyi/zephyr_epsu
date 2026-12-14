@@ -347,9 +347,11 @@ enum {
 	S2_T4_DC_OFF,           /* every DC output off                        */
 };
 
-/* K2..K7 are AC relays; K8_1/K8_2/K9..K13 are efuse (DC) enables. */
-#define S2_T4_AC_RELAYS (K2 | K3 | K4 | K5 | K6 | K7)
-#define S2_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
+/* sequence.txt T4: "K3 ON（UPS Charge）；K10 ON（PDC5 Charge）；其余 /"
+ *  => K3/K10 在 T4 全程保持 ON（充电回路不能断）；
+ *     只有 K8_1/K9/K11/K12/K13 等负载在 Alive 掉电 300 ms 后关断。 */
+#define S2_T4_KEEP      (K3 | K10)
+#define S2_T4_DC_RELAYS (K8_1 | K9 | K11 | K12 | K13)
 
 static uint8_t s2_t4_phase;
 static int64_t s2_t4_phase_ms;
@@ -375,7 +377,7 @@ static void s2OutputShutdown(uint32_t din)
 	switch (s2_t4_phase) {
 	case S2_T4_WAIT_ALIVE:
 		/* Requirement item 9: AC and DC stay on until both PCs are done. */
-		relay = S2_T4_AC_RELAYS | S2_T4_DC_RELAYS;
+		relay = S2_T4_KEEP | S2_T4_DC_RELAYS;
 
 		if (ispc && !s2_t4_ispc_timedout && t4_elapsed >= (int64_t)SM_ALIVE_OFF_MS) {
 			s2_t4_ispc_timedout = true;
@@ -395,12 +397,12 @@ static void s2OutputShutdown(uint32_t din)
 		break;
 
 	case S2_T4_AC_OFF:
-		relay = S2_T4_DC_RELAYS;
+		relay = S2_T4_KEEP | S2_T4_DC_RELAYS;
 		s2T4SetPhase(S2_T4_DC_WAIT);
 		break;
 
 	case S2_T4_DC_WAIT:
-		relay = S2_T4_DC_RELAYS;
+		relay = S2_T4_KEEP | S2_T4_DC_RELAYS;
 		if (now - s2_t4_phase_ms >= (int64_t)SM_DC_OFF_DELAY_MS) {
 			s2T4SetPhase(S2_T4_DC_OFF);
 		}
@@ -408,7 +410,8 @@ static void s2OutputShutdown(uint32_t din)
 
 	case S2_T4_DC_OFF:
 	default:
-		relay = 0;
+		/* 负载已切断，但 K3/K10（充电）保持，直到再次开机或市电丢失 */
+		relay = S2_T4_KEEP;
 		break;
 	}
 
