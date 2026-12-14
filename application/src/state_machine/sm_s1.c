@@ -268,17 +268,18 @@ static void s1OutputRunTrolley(uint32_t din)
 	}
 
 
+	/* sequence.txt: "K4、K5 最后使能，延时 3 s 输出" - K4 与 K5 **各自**
+	 * 都延时 3 s（相对其它继电器），两者同时闭合，不是 K4→K5 再错开。 */
 	if (s1_k45_state == 0U) {
-		bspDoutSetBitmap(K4, true);
 		s1_k45_state = 1U;
 		s1_k45_ms = k_uptime_get();
-		printk("S1 T2: K4(PAC1) ON, waiting %u ms for K5\n",
+		printk("S1 T2: PAC1(K4)/PAC2(K5) waiting %u ms\n",
 		       (unsigned)S1_K45_STEP_MS);
 	} else if (s1_k45_state == 1U &&
 		   (k_uptime_get() - s1_k45_ms) >= S1_K45_STEP_MS) {
-		bspDoutSetBitmap(K5, true);
+		bspDoutSetBitmap(K4 | K5, true);
 		s1_k45_state = 2U;
-		printk("S1 T2: K5(PAC2) ON (+%lld ms)\n",
+		printk("S1 T2: PAC1(K4)+PAC2(K5) ON (+%lld ms)\n",
 		       k_uptime_get() - s1_k45_ms);
 	}
 }
