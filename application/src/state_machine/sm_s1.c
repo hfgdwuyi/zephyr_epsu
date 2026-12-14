@@ -730,3 +730,9 @@ smS1State_t smS1Tick(uint32_t din)
 	s1_prev_din = din;
 	return s1_state;
 }
+
+bool smS1T4Done(void)
+{
+	return (s1_state == SM_S1_SHUTDOWN) &&
+	       (s1_t4_phase == S1_T4_DC_OFF);
+}

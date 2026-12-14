@@ -22,6 +22,7 @@
 
 /* Zephyr */
 #include <zephyr/kernel.h>
+#include <zephyr/sys/reboot.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
@@ -35,6 +36,7 @@
 #include "sensor.h"     /* sensorGetPhys() */
 #include "indicator.h"  /* config-error / on-off-key indicator feedback */
 #include "state_machine.h"
+#include "ac_meter.h"
 #include "sm_s1.h"
 #include "sm_s2.h"
 #include "terminal.h"   /* terminalIsQuiet(): silence logs during DFU */
@@ -152,6 +154,10 @@ static const char *systemName(smSystem_t sys)
 	default:        return "none (invalid dip)";
 	}
 }
+
+/* Set when the DIP pattern no longer matches the running mode at shutdown;
+ * sequence.txt T4: "不一致需强制 reset" (done after the outputs are cut). */
+static bool g_cfg_mismatch;
 
 /* ==================== State numbering ==================== */
 /* Both state machines keep the same numbering for T0..T4 (see sm_s1.h/sm_s2.h),
@@ -302,6 +308,15 @@ void stateMachineTick(void)
 	 * self test is started by fanCtrlInit(): both fans, 4 s, full speed. */
 	fanCtrlUpdate();
 
+	/* sequence.txt T4 + 配置异常: 输出已全部关断后再复位，避免中途断电 */
+	if (g_cfg_mismatch && g_system_locked &&
+	    ((g_system == SYSTEM_S1 && smS1T4Done()) ||
+	     (g_system == SYSTEM_S2 && smS2T4Done()))) {
+		printk("STATEMACHINE: force reset (config changed during shutdown)\n");
+		k_msleep(20);
+		sys_reboot(SYS_REBOOT_COLD);
+	}
+
 	/* ---- Grid/UPS indicators (PD2/PD3, global) ----
 	 * Condition: ME_BOX_ERROR high AND PA6 (AIN_ADC_PDC0) > 2.2 V.
 	 * True -> mains LED (PD2); false -> UPS LED (PD3). */
@@ -310,6 +325,16 @@ void stateMachineTick(void)
 
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
+
+	/* ---- PWR_24V / PAC230V panel LEDs follow the measured rails ----
+	 * sequence.txt: "LED_PWR_24_ON（需采样对应输入）"、
+	 * "LED_PAC230V_ON（需采样对应输入）". */
+	const bool leds_live = (state != (int)SM_S1_OFF_NO_MAINS);
+
+	bspDoutSetBitmap(BIT64(DOUT_LED_PWR_24V_ON),
+			 leds_live && ((din & BIT(DIN_LED_PWR_24_ON)) != 0U));
+	bspDoutSetBitmap(BIT64(DOUT_LED_PAC230V_ON),
+			 leds_live && acMeterAcPresent());
 
 	/* ---- IS_PC / APP_HOST indicators (PD7/PD12, global) ----
  * Follow the inputs: IS_PC_ON active -> PD7; APP_HOST_ON active -> PD12. */
@@ -334,9 +359,17 @@ void stateMachineTick(void)
 		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
 				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
 
-		if (!same && !terminalIsQuiet()) {
-			printk("STATEMACHINE: config jumpers changed while running "
-			       "(PPT-16 #6: warn system PC, 10 s countdown)\n");
+		if (!same) {
+			/* sequence.txt T4: "关机时需检测与开机时的系统配置是否一致，
+			 * 不一致需强制 reset" - the reset is deferred until the
+			 * shutdown has finished (all outputs already cut). */
+			g_cfg_mismatch = true;
+			if (!terminalIsQuiet()) {
+				printk("STATEMACHINE: config jumpers changed while running "
+				       "-> force PDM reset after shutdown\n");
+			}
+		} else {
+			g_cfg_mismatch = false;
 		}
 
 		g_system_locked  = false;

@@ -653,3 +653,9 @@ smS2State_t smS2Tick(uint32_t din)
 	s2_prev_din = din;
 	return s2_state;
 }
+
+bool smS2T4Done(void)
+{
+	return (s2_state == SM_S2_SHUTDOWN) &&
+	       (s2_t4_phase == S2_T4_DC_OFF);
+}

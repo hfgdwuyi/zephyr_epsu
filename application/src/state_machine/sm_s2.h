@@ -51,4 +51,7 @@ void smS2Enter(void);
  */
 smS2State_t smS2Tick(uint32_t din);
 
+/*! true once the T4 shutdown sequence has cut every output (DC_OFF phase) */
+bool smS2T4Done(void);
+
 #endif /* SM_S2_H */

@@ -49,4 +49,7 @@ void smS1Enter(void);
  */
 smS1State_t smS1Tick(uint32_t din);
 
+/*! true once the T4 shutdown sequence has cut every output (DC_OFF phase) */
+bool smS1T4Done(void);
+
 #endif /* SM_S1_H */
