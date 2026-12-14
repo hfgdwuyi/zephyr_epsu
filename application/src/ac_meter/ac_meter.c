@@ -63,6 +63,12 @@ static const struct gpio_dt_spec zero_en_spec =
  * Applied to the RMS of the AC deviation around the mean:
  *   delta_peak(max swing) = 230 × 1.414 × 0.004773 ≈ 1.552 V
  *   rms_delta = 1.552 / 1.414 ≈ 1.097 V  →  × 20953 / 100 ≈ 229.8 V ✓ */
+/* One-pole low-pass on the published RMS. The sliding window covers exactly one
+ * mains cycle (~20 samples at ~1 kHz), so the raw RMS jitters by ~1/sqrt(2N)
+ * (~16 %). With updates every ~1 ms this constant gives tau ~= 256 ms, which
+ * cuts the visible jitter by more than an order of magnitude. */
+#define AC_METER_RMS_TAU 256
+
 #define AC_METER_VIN_SCALE_MUL 30105U
 #define AC_METER_VIN_SCALE_DIV 100U
 
@@ -286,7 +292,17 @@ void acMeterUpdate(void)
 	s_freq_dhz = (int16_t)(10000000U / period_us);   /* 20,000 us → 500 */
 
 	if (rms_ac != 0U) {
-		s_vin_rms_mv = (rms_ac * AC_METER_VIN_SCALE_MUL) / AC_METER_VIN_SCALE_DIV;
+		const uint32_t y = (rms_ac * AC_METER_VIN_SCALE_MUL) /
+				   AC_METER_VIN_SCALE_DIV;
+
+		if (s_vin_rms_mv == 0U) {
+			s_vin_rms_mv = y;          /* first value: no ramp from 0 */
+		} else {
+			const int32_t d = (int32_t)y - (int32_t)s_vin_rms_mv;
+
+			s_vin_rms_mv = (uint32_t)((int32_t)s_vin_rms_mv +
+						  d / AC_METER_RMS_TAU);
+		}
 	}
 
 	s_ac_present = true;
