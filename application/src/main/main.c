@@ -60,6 +60,12 @@ int main(void)
 	}
 
 	bspBoardInit();
+
+	/* Heartbeat LED first: it must run whenever the program runs, so it is
+	 * started before the heavier subsystem init below (a stall there would
+	 * otherwise leave the "working" LED dark). */
+	heartbeatStart();
+
 	stateMachineInit();
 	bspWtdgInit();
 
@@ -72,9 +78,6 @@ int main(void)
 
 	tmp75Init();     
 	bspWtdgFeed();
-
-	/* LED heartbeat */
-	heartbeatStart();
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();

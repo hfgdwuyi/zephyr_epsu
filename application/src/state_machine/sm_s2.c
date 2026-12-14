@@ -278,7 +278,7 @@ static void s2OutputRun(uint32_t din)
 
 	/* sequence.txt T2 K列: 已供电时各 EFUSE / 其他 PAC 继电器延时 100 ms */
 	if (smRailsReady() && (k_uptime_get() - s2_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
-		relay = 0ULL;
+		relay = (K3 | K10);   /* 保持充电回路，避免重复动作 */
 	}
 
 	doutWriteKeep(SM_RELAY_ALL, relay, K5);

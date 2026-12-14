@@ -326,6 +326,23 @@ void stateMachineTick(void)
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
 
+	/* ---- 开机时再检测一次配置（PPT-16 规则4 / 需求：上电和开机各检测一次）----
+	 * 进入 RUN 的那一刻比较实时 DIP 与已锁存模式，不一致则解锁重新采样，
+	 * 让配置状态被刷新（随后按新配置运行或进入配置错误态）。 */
+	if ((state == (int)SM_S1_RUN) && g_prev_state != state && g_system_locked) {
+		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
+		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
+		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
+				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
+
+		if (!same) {
+			g_system_locked  = false;
+			g_pending        = SYSTEM_NONE;
+			g_pending_timing = false;
+			printk("STATEMACHINE: config changed before power-on -> re-detect\n");
+		}
+	}
+
 	/* ---- PWR_24V / PAC230V panel LEDs follow the measured rails ----
 	 * sequence.txt: "LED_PWR_24_ON（需采样对应输入）"、
 	 * "LED_PAC230V_ON（需采样对应输入）". */
