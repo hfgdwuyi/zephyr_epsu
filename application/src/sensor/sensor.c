@@ -424,6 +424,17 @@ static uint32_t pdc24vMvFromRaw(uint32_t raw)
 	return (vAdc * SENSOR_PDC24_RF) / SENSOR_PDC24_RIN;   /* ×10 */
 }
 
+/* 12 V rail: measured 11.979 V at 1.4069 V on the pin -> divider ratio 8.514
+ * (calibrated 2026-12-14). The channel used to be taken "as measured", which
+ * under-reported the rail by ~8.5x. */
+#define SENSOR_12V_MUL 8515U   /* x8.515 */
+#define SENSOR_12V_DIV 1000U
+
+static uint32_t ain12vMvFromRaw(uint32_t raw)
+{
+	return (mvFromRaw(raw) * SENSOR_12V_MUL) / SENSOR_12V_DIV;
+}
+
 /* 2:1 divider rails (3V3 / 5V0 monitors): Vactual = Vadc × 2.
  * These two rails use a 2:1 divider, so the firmware multiplies by 2. */
 static uint32_t div2MvFromRaw(uint32_t raw)
@@ -467,8 +478,8 @@ static const sensorChanCfg_t sensor_cfg[] = {
 	{ AIN_ADC_PDC7,     1,  2, false, divMvFromRaw },
 	{ AIN_ADC_PDC0_ALT, 1,  2, false, pdc24vMvFromRaw },   /* 24V rail: op-amp ×10 */
 	/* monitor rails: 500 ms */
-	{ AIN_ADC_12V,     10,  2, false, mvFromRaw },     /* direct: value as measured */
-	{ AIN_ADC_5V0,     10,  2, false, div2MvFromRaw }, /* 2:1 divider */
+	{ AIN_ADC_12V,     10,  2, false, ain12vMvFromRaw }, /* 8.515:1 divider (calibrated) */
+	{ AIN_ADC_5V0,     10,  2, false, div2MvFromRaw }, /* 2:1 divider (measured 2.034, +1.7%) */
 	{ AIN_ADC_3V3,     10,  2, false, div2MvFromRaw },
 	/* NTC temperature: 1 s — slow thermal time constant */
 	{ AIN_ADC_TEMP1,   20,  3, true,  tempFromRawU },
