@@ -18,7 +18,7 @@
  *   ON  -> OFF: System OFF activated on release, if pressed >= 250 ms
  *   reset     : PDM reset at 5.0 s of continuous press (acts while pressed);
  *               in the OFF state the 250 ms power-on happens first. */
-#define SM_KEY_ON_MS        500U   /* < 0.5 s invalid; 0.5~5 s valid (acts on release) */
+#define SM_KEY_ON_MS        250U   /* > 0.25 s -> power ON immediately, no release */
 #define SM_KEY_OFF_MS       500U
 #define SM_KEY_RESET_MS    5000U   /* > 5 s software reset (acts on release) */
 

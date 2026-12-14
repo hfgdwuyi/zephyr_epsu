@@ -621,6 +621,18 @@ smS1State_t smS1Tick(uint32_t din)
 		s1_onoff_pressed  = true;
 		s1_onoff_start_ms = now;
 		s1_onoff_acted    = false;
+	} else if (onoff) {                             /* still held */
+		/* 按键有效 > 0.25 s 立即开机，不需要松手（只在关机态生效；
+		 * 本次按压已用于开机，松手时不会再触发一次关机）。 */
+		const int64_t held = now - s1_onoff_start_ms;
+
+		if (!s1_onoff_acted && held >= (int64_t)S1_ONOFF_ON_MS &&
+		    (s1_state == SM_S1_STANDBY ||
+		     s1_state == SM_S1_SHUTDOWN ||
+		     s1_state == SM_S1_OFF_NO_MAINS)) {
+			onoff_on          = true;
+			s1_onoff_acted = true;
+		}
 	} else if (!onoff && onoff_prev) {              /* high->low: released */
 		const int64_t held = now - s1_onoff_start_ms;
 
@@ -628,9 +640,7 @@ smS1State_t smS1Tick(uint32_t din)
 		if (held >= (int64_t)S1_ONOFF_RESET_MS) {
 			onoff_long = true;                  /* > 5 s: software reset */
 		} else if (held >= (int64_t)S1_ONOFF_ON_MS && !s1_onoff_acted) {
-			/* 0.5..5 s: valid on/off. Which one is decided by the state
-			 * machine below (T0/T4 -> power on, T2/T3 -> power off). */
-			onoff_on  = true;
+			/* 关机仍然要松手才动作 */
 			onoff_off = true;
 		}
 	}
