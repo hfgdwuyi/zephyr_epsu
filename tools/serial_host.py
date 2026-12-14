@@ -161,6 +161,12 @@ OUT_STATE_REGEX = re.compile(
 DIN_NAME_BY_BIT = {bit: name for bit, _pin, name in DIN_PINS}
 DIN_SNAPSHOT_REGEX = re.compile(r"din=0x([0-9A-Fa-f]+)")
 STATE_LINE_REGEX = re.compile(r"S[12]:\s*->\s*\S.*$")
+
+# 与状态机相关的输入信号（固件 DIN 日志里的名字）
+SM_RELEVANT_DIN = {
+    "IS_PC_ALIVE", "APP_HOST_ALIVE", "TROLLEY_CONN", "SYSTEM_RESET",
+    "S1_CFG", "S2_CFG", "SOLO_CFG", "mains_ok", "grid_main_relay",
+}
 DOUT_NAME_BY_BIT = {bit: name for bit, _pin, name in DOUT_PINS}
 
 
@@ -565,7 +571,14 @@ class SerialGuiApp:
         # 1) DIN 变化：只打印变化明细，不打印位图
         m = DIN_EDGE_REGEX.search(message)
         if m:
-            return   # 按需求：不显示输入变化
+            keep = [t for t in m["chg"].split()
+                    if t.lstrip("+-") in SM_RELEVANT_DIN]
+            if keep:
+                text.configure(state=tk.NORMAL)
+                text.insert(tk.END, "{} DIN: {}\n".format(m["sys"], " ".join(keep)), "out")
+                self._trim_log(text); text.see(tk.END)
+                text.configure(state=tk.DISABLED)
+            return
         if False:
             chg = " ".join(t for t in m["chg"].split()
                            if t and "smart_ctrl_whs" not in t and "smart_ctrl_whs_search" not in t)
