@@ -281,7 +281,16 @@ static void s1OutputRunTrolley(uint32_t din)
  * s1OutputRunTrolley). */
 static void s1OutputRun(uint32_t din)
 {
-	uint64_t relay = S1_RUN_RELAY;
+	/* sequence.txt T2 K列: 若 PDM24V/230VAC 已供电，各 EFUSE 延时 100 ms、
+	 * 其他 PAC 继电器延时 100 ms（K4/K5 由下面的 trolley 序列延时 3 s）；
+	 * 若还没供电则直接使能。用 24 V 采样作为"已供电"判据。 */
+	const bool     rails_ready = is24VOk();
+	const uint64_t relay_full  = S1_RUN_RELAY;
+	uint64_t       relay       = relay_full;
+
+	if (rails_ready && (k_uptime_get() - s1_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
+		relay = 0ULL;                  /* 等 100 ms 再上电 */
+	}
 
 	s1CheckAliveTimeout(din);
 	if (s1_alive_ispc_fault) {
