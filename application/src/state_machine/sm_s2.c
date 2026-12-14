@@ -57,7 +57,8 @@ static void s2T4SetPhase(uint8_t ph);
 static smS2State_t s2_state = SM_S2_STANDBY;
 static int64_t     s2_entry_ms;
 static uint32_t    s2_prev_din;
-static bool        s2_prev_valid;    /* first tick: no edge detection */
+static bool        s2_prev_valid;
+static int64_t     s2_t0_since_ms;  /* when T0 was entered (K3/K10 delay) */    /* first tick: no edge detection */
 static bool        s2_solo;          /* sub-mode: pj4 */
 
 /* On/off key (SYSTEM_ON_OFF), same as S1:
@@ -157,7 +158,8 @@ static void s2OutputStandby(uint32_t din)
 	}
 
 	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
-	const uint64_t relay = (k_uptime_get() >= (int64_t)SM_T0_RELAY_DELAY_MS)
+	/* 计时从"进入 T0"开始：上电和硬件复位后各延时 10 s */
+	const uint64_t relay = ((k_uptime_get() - s2_t0_since_ms) >= (int64_t)SM_T0_RELAY_DELAY_MS)
 			       ? (uint64_t)S2_STANDBY_RELAY : 0ULL;
 
 	doutWrite(SM_RELAY_ALL, relay);
@@ -472,6 +474,9 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	s2_k5_state = 0U;          /* restart the PAC2 stagger */
 	s2_alive_ispc_fault    = false;
 	s2_alive_apphost_fault = false;
+	if (st == SM_S2_STANDBY) {
+		s2_t0_since_ms = k_uptime_get();
+	}
 	s2_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
 
 	s2Output(st, din);

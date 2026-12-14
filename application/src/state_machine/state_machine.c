@@ -172,10 +172,6 @@ BUILD_ASSERT((int)SM_S1_STANDBY == (int)SM_S2_STANDBY &&
 
 void stateMachineInit(void)
 {
-	/* Requirement item 13: once mains is connected and PDM init completes, BOTH
-	 * fans run together at full speed for 4 s (fan self test); afterwards the
-	 * two NTC temperatures decide whether they keep running. */
-	fanCtrlInit();
 
 	g_system = SYSTEM_NONE;
 	g_system_locked = false;

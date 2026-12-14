@@ -18,6 +18,7 @@
 #include "ac_meter.h"
 #include "max6703a.h"
 #include "tmp75.h"
+#include "fan_ctrl.h"
 
 /* ---- Heartbeat LED thread ---- */
 
@@ -78,6 +79,11 @@ int main(void)
 
 	tmp75Init();     
 	bspWtdgFeed();
+
+	/* Fan self test: kept out of stateMachineInit() so that nothing in the
+	 * PWM path can delay/block the boot sequence (heartbeat LED + state
+	 * machine start first). */
+	fanCtrlInit();
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();

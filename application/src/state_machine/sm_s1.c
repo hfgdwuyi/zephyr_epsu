@@ -57,6 +57,7 @@ static smS1State_t s1_state = SM_S1_STANDBY;
 static int64_t     s1_entry_ms;
 static uint32_t    s1_prev_din;
 static bool        s1_prev_valid;   /* first tick: no edge detection */
+static int64_t     s1_t0_since_ms;  /* when T0 was entered (K3/K10 delay) */
 
 /* On/off key (SYSTEM_ON_OFF1) - PPT-section 21:
  *   OFF->ON : 250 ms of press, acts WHILE PRESSED (does not wait for release)
@@ -163,8 +164,9 @@ static void s1OutputStandby(uint32_t din)
 	 * closed here - the Alive inputs are feedback, not an enable (requirement
 	 * item 6: with ISPC_ALIVE already ON, PDC3/PDC6 must stay off until the
 	 * proper power-on sequence runs). */
-	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
-	uint64_t relay = (k_uptime_get() >= (int64_t)SM_T0_RELAY_DELAY_MS)
+	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）"
+	 * 计时从"进入 T0"开始，因此上电和硬件复位后各延时 10 s。 */
+	uint64_t relay = ((k_uptime_get() - s1_t0_since_ms) >= (int64_t)SM_T0_RELAY_DELAY_MS)
 			 ? S1_STANDBY_RELAY : 0ULL;         /* K3 | K10 */
 	uint64_t led   = LED_GRID_PWR_IN | LED_S1_SYS_ON | LED_PWR24V_ON |
 			 LED_CP24V_ON | LED_PAC230V_ON;
@@ -536,6 +538,9 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 	s1_k45_state      = 0U;   /* restart the K4/K5 sequence */
 	s1_alive_ispc_fault    = false;
 	s1_alive_apphost_fault = false;
+	if (st == SM_S1_STANDBY) {
+		s1_t0_since_ms = k_uptime_get();   /* restart the 10 s charge delay */
+	}
 
 	printk("S1: -> %s\n", s1StateName(st));
 
