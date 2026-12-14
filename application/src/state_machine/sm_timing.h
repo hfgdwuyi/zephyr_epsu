@@ -39,6 +39,10 @@
                                      * be cut first, but the DC outputs are all cut
                                      * 300 ms AFTER both Alive signals are low */
 
+/* ---- T3 UPS standby (sequence.txt) ----
+ * "如果没有关机操作，等待 15min 自动关机" */
+#define SM_UPS_AUTO_OFF_MS 900000U   /* 15 min */
+
 /* ---- TypeC PD (requirement item 11(4) / 14(5)) ----
  * The sheet writes "切断UPS输入；(TypeC PD充电设置10min)" - i.e. "PD charge
  * setting = 10 min" is the PARAMETER NAME, and its current value is 0 min

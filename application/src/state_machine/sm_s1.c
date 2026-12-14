@@ -314,35 +314,84 @@ static void s1OutputRun(uint32_t din)
  *   IS_PC_ON    high -> K9 | K11 + DRV_IS_PC_SITE ; low -> all three off
  *   APP_HOST_ON high -> K13      + DRV_APP_HOST   ; low -> both off
  * LED_SYSTEM_ON is enabled in T3 as well (same as T2). */
+/* T3 sub-sequence (sequence.txt):
+ *   running-on-UPS : K2|K10 only, Site_ON stays HIGH, LED 2 Hz;
+ *                    a power-off command or 15 min without one starts the
+ *                    shutdown sub-sequence.
+ *   shutdown       : Site_ON low, keep the DC rails for the PCs, then
+ *                    both Alive low -> 300 ms -> cut K8_1/K9/K11/K12/K13;
+ *                    Alive still high after 120 s -> force.
+ */
+enum { S1_T3_RUN = 0, S1_T3_WAIT_ALIVE, S1_T3_DC_WAIT, S1_T3_DONE };
+
+static uint8_t s1_t3_phase;
+static int64_t s1_t3_phase_ms;
+
 static void s1OutputUps(uint32_t din)
 {
-	const bool trolley = isTrolleyConnectedDebounced();
-	/* T3 = UPS supply + AUTOMATIC SHUTDOWN SEQUENCE (requirement item 11).
-	 *
-	 * Mains lost while running: drive both Site_ON low so the two PCs start
-	 * their own shutdown, keep their outlets powered so they can finish, and
-	 * cut everything once both Alive signals are low (item 11(4)) or after
-	 * SM_SHUTDOWN_MS (item 11(5) "则 120s 以后直接关机").
-	 *
-	 * The Alive inputs are deliberately NOT used to re-enable Site_ON here:
-	 * they are feedback, not an enable (this was the item 11 defect). */
-	const uint64_t relay = S1_UPS_RELAY | K9 | K11 | K13;   /* K2,K10 + PC outlets */
+	const bool    trolley = isTrolleyConnectedDebounced();
+	const bool    ispc    = isPcOn(din);
+	const bool    apphost = isAppHostOn(din);
+	const int64_t now     = k_uptime_get();
+	uint64_t relay;
 	uint64_t led = LED_UPS_IN | LED_S1_SYS_ON | LED_SYS_ON | LED_PWR24V_ON |
 		       LED_CP24V_ON | LED_PAC230V_ON;
-	uint64_t drv = 0;                                       /* Site_ON low */
+	uint64_t drv = 0;
 
-	if (trolley) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+	/* Start the shutdown sub-sequence on a power-off command, or after 15 min
+	 * without one (sequence.txt T3). */
+	if (s1_t3_phase == S1_T3_RUN) {
+		if ((now - s1_entry_ms) >= (int64_t)SM_UPS_AUTO_OFF_MS) {
+			printk("S1 T3: 15 min without a shutdown command -> auto off\n");
+			s1_t3_phase    = S1_T3_WAIT_ALIVE;
+			s1_t3_phase_ms = now;
+		} else {
+			/* Still running on UPS: Site_ON HIGH, K2|K10 only. */
+			relay = S1_UPS_RELAY;
+			drv  |= DRV_IS_PC_SITE | DRV_APP_HOST;
+			if (trolley) {
+				led |= LED_TROLLEY_CONNECTED;
+				drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+			}
+			doutWrite(SM_RELAY_ALL, relay);
+			s1RelayLog("T3", relay);
+			doutWrite(SM_LED_ALL, led);
+			doutWrite(SM_DRV_ALL, drv);
+			indicatorSetMode(INDICATOR_BLINK_2HZ);
+			return;
+		}
+	}
+
+	/* ---- shutdown sub-sequence ---- */
+	if (s1_t3_phase == S1_T3_WAIT_ALIVE) {
+		if (!ispc && !apphost) {
+			s1_t3_phase    = S1_T3_DC_WAIT;
+			s1_t3_phase_ms = now;
+		} else if ((now - s1_t3_phase_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+			printk("S1 T3: abnormal sequence 03 - 120 s, force off\n");
+			s1_t3_phase    = S1_T3_DC_WAIT;
+			s1_t3_phase_ms = now;
+		}
+	}
+
+	if (s1_t3_phase == S1_T3_DC_WAIT && (now - s1_t3_phase_ms) >= (int64_t)SM_DC_OFF_DELAY_MS) {
+		s1_t3_phase = S1_T3_DONE;
+	}
+
+	/* WAIT_ALIVE / DC_WAIT keep the DC rails so the PCs can finish;
+	 * DONE cuts everything (including the UPS input). */
+	relay = (s1_t3_phase == S1_T3_DONE) ? 0ULL
+	      : (K8_1 | K9 | K11 | K12 | K13);
+
+	if (trolley && s1_t3_phase == S1_T3_DONE) {
+		led &= ~LED_TROLLEY_CONNECTED;
 	}
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s1RelayLog("T3", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BLINK_2HZ);   /* power-off process */
-
-	(void)din;
+	doutWrite(SM_DRV_ALL, drv);              /* Site_ON low during shutdown */
+	indicatorSetMode(INDICATOR_BLINK_2HZ);
 }
 
 /* ---- T4 shutdown phases (requirement items 9 / 10) ----
@@ -484,7 +533,9 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 	printk("S1: -> %s\n", s1StateName(st));
 
 	s1_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
-	s1T4SetPhase(S1_T4_WAIT_ALIVE);   /* T4 sub-sequence restart (harmless in other states) */
+	s1T4SetPhase(S1_T4_WAIT_ALIVE);
+	s1_t3_phase    = S1_T3_RUN;
+	s1_t3_phase_ms = k_uptime_get();   /* T4 sub-sequence restart (harmless in other states) */
 	s1_t4_ispc_timedout    = false;
 	s1_t4_apphost_timedout = false;
 
@@ -633,32 +684,24 @@ smS1State_t smS1Tick(uint32_t din)
 		}
 		break;
 
-	case SM_S1_UPS:   /* T3 = UPS supply + automatic shutdown sequence */
-	{
-		const bool    ispc       = isPcOn(din);
-		const bool    apphost    = isAppHostOn(din);
-		const int64_t t3_elapsed = now - s1_entry_ms;
-
-		if (mains) {
-			/* mains restored -> T0 (does not auto-resume T2) */
-			s1EnterState(SM_S1_STANDBY, din);
-		} else if (!ispc && !apphost) {
-			/* item 11(4): both PCs finished -> cut every output,
-			 * including the UPS input */
-			printk("S1 T3: both Alive low -> cut all (UPS input off)\n");
-			s1EnterState(SM_S1_OFF_NO_MAINS, din);
-		} else if (t3_elapsed >= (int64_t)SM_SHUTDOWN_MS) {
-			/* item 11(5): "则 120s 以后直接关机" */
-			printk("S1 T3: abnormal sequence 03 - 120 s -> cut all\n");
-			s1EnterState(SM_S1_OFF_NO_MAINS, din);
-		} else if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
-			/* manual override: key release cuts immediately */
-			s1_onoff_acted = true;
-			printk("S1 T3: key -> cut all\n");
+	case SM_S1_UPS:   /* T3 = UPS standby + shutdown sub-sequence (sequence.txt) */
+		/* RUN phase: keep the PCs alive on UPS; a power-off command (or the
+		 * 15 min timeout handled in s1OutputUps) starts the shutdown
+		 * sub-sequence. Mains coming back does NOT change the state.
+		 * The WAIT_ALIVE / DC_WAIT / DONE phases are advanced in
+		 * s1OutputUps(); only DONE leaves this state. */
+		if (s1_t3_phase == S1_T3_RUN) {
+			if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
+				s1_onoff_acted = true;
+				printk("S1 T3: shutdown command -> Site_ON low\n");
+				s1_t3_phase    = S1_T3_WAIT_ALIVE;
+				s1_t3_phase_ms = now;
+			}
+		} else if (s1_t3_phase == S1_T3_DONE) {
+			printk("S1 T3: shutdown done -> all off (UPS input cut)\n");
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);
 		}
 		break;
-	}
 
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
