@@ -177,7 +177,6 @@ static void smDinLog(uint32_t din, const char *sys)
 		{ DIN_FAULT4, "fault4" }, { DIN_FAULT5, "fault5" },
 		{ DIN_FAULT6, "fault6" }, { DIN_TEMP_ALERT, "temp_alert" },
 		{ DIN_LED_PWR_24_ON,          "led_pwr_24_fb"   },
-		{ DIN_SYSTEM_ON_OFF,          "SYSTEM_ON_OFF"   },
 		{ DIN_SYSTEM_RESET,           "SYSTEM_RESET"    },
 		{ DIN_S1_SYSTEM_CONFIG,       "S1_CFG"          },
 		{ DIN_S2_SYSTEM_CONFIG,       "S2_CFG"          },
