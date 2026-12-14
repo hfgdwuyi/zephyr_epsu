@@ -160,6 +160,7 @@ OUT_STATE_REGEX = re.compile(
 
 DIN_NAME_BY_BIT = {bit: name for bit, _pin, name in DIN_PINS}
 DIN_SNAPSHOT_REGEX = re.compile(r"din=0x([0-9A-Fa-f]+)")
+STATE_LINE_REGEX = re.compile(r"S[12]:\s*->\s*\S.*$")
 DOUT_NAME_BY_BIT = {bit: name for bit, _pin, name in DOUT_PINS}
 
 
@@ -380,6 +381,7 @@ class SerialGuiApp:
         self.log_text.tag_configure("log", foreground="#64748b")
         self.log_text.tag_configure("out", foreground="#b45309")
         self.log_text.tag_configure("outdetail", foreground="#a16207")
+        self.log_text.tag_configure("state", foreground="#1d4ed8")
 
     def _build_dout_panel(self, panel: ttk.Labelframe) -> None:
         canvas = tk.Canvas(panel, borderwidth=0, highlightthickness=0)
@@ -546,7 +548,16 @@ class SerialGuiApp:
         if text is None:
             return
 
-        # 0) getdin 快照：打印全部输入（名字 + 0/1），只打印一次
+        # 0) 状态迁移：S1: -> RUN (T2) / S2: -> STANDBY (T0) 等
+        m = STATE_LINE_REGEX.search(message)
+        if m:
+            text.configure(state=tk.NORMAL)
+            text.insert(tk.END, m.group(0).strip() + "\n", "state")
+            self._trim_log(text); text.see(tk.END)
+            text.configure(state=tk.DISABLED)
+            return
+
+        # (DIN 不再显示)
         m = DIN_SNAPSHOT_REGEX.search(message)
         if m:
             bits = int(m.group(1), 16)
@@ -561,6 +572,8 @@ class SerialGuiApp:
         # 1) DIN 变化：只打印变化明细，不打印位图
         m = DIN_EDGE_REGEX.search(message)
         if m:
+            return   # 按需求：不显示输入变化
+        if False:
             chg = " ".join(t for t in m["chg"].split()
                            if t and "smart_ctrl_whs" not in t and "smart_ctrl_whs_search" not in t)
             if not chg:
@@ -582,8 +595,7 @@ class SerialGuiApp:
                 return
             parts = []
             for idx, label, table in ((0, "REL", DOUT_NAME_BY_BIT),
-                                      (1, "LED", DOUT_NAME_BY_BIT),
-                                      (2, "DRV", DOUT_NAME_BY_BIT)):
+                                      (1, "LED", DOUT_NAME_BY_BIT)):
                 diff = _changed_names(prev[idx], cur[idx], table)
                 if diff:
                     parts.append("{}: {}".format(label, diff))
