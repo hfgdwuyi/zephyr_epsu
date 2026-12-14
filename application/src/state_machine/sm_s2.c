@@ -614,32 +614,16 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 		break;
 
-	case SM_S2_UPS:   /* T3 UPS mode */
-#if S2_UPS_STANDBY
-		/* Variant A (row 12): no automatic shutdown; only mains return or
-		 * a power-off request leaves this state. */
-		if (mains) {
+	case SM_S2_UPS:   /* T3 UPS mode (sequence.txt) */
+		/* "如果没有关机操作，等待 15min 自动关机" */
+		if ((now - s2_entry_ms) >= (int64_t)SM_UPS_AUTO_OFF_MS) {
+			printk("S2 T3: 15 min without a shutdown command -> all off\n");
+			s2EnterState(SM_S2_OFF_NO_MAINS, din);
+		}
+		/* 市电恢复 -> 回到 T2（本表"下一状态 T1 或 T2"）*/
+		else if (mains) {
 			s2EnterState(SM_S2_RUN, din);
 		}
-		else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
-			s2_onoff_acted = true;
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		}
-#else
-		/* Variant B (row 14): automatic shutdown sequence */
-		if (mains) {
-			s2EnterState(SM_S2_RUN, din);
-		} else if (!isPcOn(din) && !isAppHostOn(din)) {
-			printk("S2 T3: both Alive low -> cut all (UPS input off)\n");
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		} else if ((now - s2_entry_ms) >= (int64_t)SM_SHUTDOWN_MS) {
-			printk("S2 T3: abnormal sequence 03 - 120 s -> cut all\n");
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		} else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
-			s2_onoff_acted = true;
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		}
-#endif
 		break;
 
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
