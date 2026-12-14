@@ -557,16 +557,8 @@ class SerialGuiApp:
             text.configure(state=tk.DISABLED)
             return
 
-        # (DIN 不再显示)
-        m = DIN_SNAPSHOT_REGEX.search(message)
-        if m:
-            bits = int(m.group(1), 16)
-            on  = [n for b, n in sorted(DIN_NAME_BY_BIT.items()) if bits & (1 << b)]
-            text.configure(state=tk.NORMAL)
-            text.insert(tk.END, "[DIN 快照] 高电平: {}\n".format(
-                ", ".join(on) if on else "(none)"), "out")
-            self._trim_log(text); text.see(tk.END)
-            text.configure(state=tk.DISABLED)
+        # 按需求：输入（getdin 快照）不再显示
+        if DIN_SNAPSHOT_REGEX.search(message):
             return
 
         # 1) DIN 变化：只打印变化明细，不打印位图
