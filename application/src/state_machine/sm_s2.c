@@ -281,13 +281,14 @@ static void s2OutputRun(uint32_t din)
 	/* K5 is the trolley relay and is driven by s2OutputRunTrolley */
 	uint64_t relay = s2_solo ? S2_RUN_RELAY_SOLO : S2_RUN_RELAY_CHASSIS;
 
-	/* sequence.txt T2 K列: 已供电时各 EFUSE / 其他 PAC 继电器延时 100 ms */
-	if (smRailsReady() && (k_uptime_get() - s2_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
-		relay = (K3 | K10);   /* 保持充电回路，避免重复动作 */
+	/* sequence.txt T2 K列: 已供电时各 EFUSE / 其他 PAC 继电器延时 100 ms。
+	 * 窗口内不动任何继电器（保持进入 T2 前的状态），否则会先被关断一次
+	 * 再重新使能，现场就是"重复动作"。 */
+	if (!(smRailsReady() && (k_uptime_get() - s2_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS)) {
+		doutWriteKeep(SM_RELAY_ALL, relay, K5);
+		s2RelayLog("T2", relay);
 	}
 
-	doutWriteKeep(SM_RELAY_ALL, relay, K5);
-	s2RelayLog("T2", relay);
 	s2OutputRunTrolley(din);
 	indicatorSetMode((k_uptime_get() - s2_entry_ms) < S2_POWERON_BLINK_MS
 			 ? INDICATOR_BLINK_2HZ : INDICATOR_ON);

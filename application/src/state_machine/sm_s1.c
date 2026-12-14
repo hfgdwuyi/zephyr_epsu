@@ -292,14 +292,7 @@ static void s1OutputRun(uint32_t din)
 	 * 其他 PAC 继电器延时 100 ms（K4/K5 由下面的 trolley 序列延时 3 s）；
 	 * 若还没供电则直接使能。用 24 V 采样作为"已供电"判据。 */
 	const bool     rails_ready = smRailsReady();
-	const uint64_t relay_full  = S1_RUN_RELAY;
-	uint64_t       relay       = relay_full;
-
-	if (rails_ready && (k_uptime_get() - s1_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
-		/* 等 100 ms 再上电，但 K3/K10（充电回路）在待机时就已闭合，
-		 * 必须保持，否则它们会"掉一次再合"，看起来像重复使能。 */
-		relay = (K3 | K10);
-	}
+	uint64_t       relay       = S1_RUN_RELAY;
 
 	s1CheckAliveTimeout(din);
 	if (s1_alive_ispc_fault) {
@@ -309,8 +302,15 @@ static void s1OutputRun(uint32_t din)
 		relay &= ~K13;                 /* abnormal 05: APP_HOST outlet off */
 	}
 
-	doutWriteKeep(SM_RELAY_ALL, relay, K4 | K5);
-	s1RelayLog("T2", relay);
+	if (rails_ready && (k_uptime_get() - s1_entry_ms) < (int64_t)SM_EFUSE_STAGGER_MS) {
+		/* 100 ms 错峰窗口：这一个 tick 里**任何继电器都不动**，
+		 * 保持进入 T2 之前的状态（待机时的 K3/K10，或关机时就已
+		 * 保持着的负载）。若在这里写一个新的集合，那些继电器就会
+		 * 被关断一次再重新使能，现场听到的就是"重复动作"。 */
+	} else {
+		doutWriteKeep(SM_RELAY_ALL, relay, K4 | K5);
+		s1RelayLog("T2", relay);
+	}
 	s1OutputRunTrolley(din);
 	/* Power-on process: 2.0 Hz blink for the first 20 s (requirement item 2),
 	 * then solid on. */
