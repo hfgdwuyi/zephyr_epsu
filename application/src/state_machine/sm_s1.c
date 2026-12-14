@@ -163,7 +163,9 @@ static void s1OutputStandby(uint32_t din)
 	 * closed here - the Alive inputs are feedback, not an enable (requirement
 	 * item 6: with ISPC_ALIVE already ON, PDC3/PDC6 must stay off until the
 	 * proper power-on sequence runs). */
-	uint64_t relay = S1_STANDBY_RELAY;                  /* K3 | K10 */
+	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
+	uint64_t relay = (k_uptime_get() >= (int64_t)SM_T0_RELAY_DELAY_MS)
+			 ? S1_STANDBY_RELAY : 0ULL;         /* K3 | K10 */
 	uint64_t led   = LED_GRID_PWR_IN | LED_S1_SYS_ON | LED_PWR24V_ON |
 			 LED_CP24V_ON | LED_PAC230V_ON;
 	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
@@ -180,7 +182,7 @@ static void s1OutputStandby(uint32_t din)
 	s1RelayLog("T0", relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BREATH);   /* standby -> breathing */
+	indicatorSetMode(INDICATOR_BLINK_0HZ5);   /* T0 standby: 0.5 Hz */
 
 	(void)din;
 }
@@ -193,7 +195,7 @@ static void s1OutputOffNoMains(void)
 	s1RelayLog("T1", 0);
 	doutWrite(SM_LED_ALL, 0);
 	doutWrite(SM_DRV_ALL, 0);
-	indicatorSetMode(INDICATOR_OFF);
+	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* T1: 5 Hz */
 }
 
 /* Requirement item 8: after power-on, if a PC does not return its Alive signal
@@ -420,8 +422,10 @@ static void s1OutputShutdown(uint32_t din)
 	doutWrite(SM_DRV_ALL, drv);
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
 	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
-	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_2HZ
-					     : INDICATOR_BREATH);
+	/* sequence.txt T4: 2 Hz while waiting for Alive; after Alive drops the
+	 * outputs are cut and the LED returns to 0.5 Hz. */
+	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_0HZ5
+					     : INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -440,7 +444,7 @@ static void s1OutputReset(void)
 	s1RelayLog("RESET", 0);
 	doutWrite(SM_LED_ALL, 0);
 	doutWrite(SM_DRV_ALL, 0);
-	indicatorSetMode(INDICATOR_OFF);
+	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* hardware reset: 5 Hz */
 }
 
 /* Write a state's own outputs (also called every 1 ms from smS1Tick: idempotent) */
@@ -525,39 +529,32 @@ smS1State_t smS1Tick(uint32_t din)
 	bool onoff_off   = false;   /* ON  -> OFF: release after >= 250 ms     */
 	bool onoff_long  = false;   /* >= 5 s    : software reset, while pressed */
 
-	/* ---- On/off key timing (low->high = pressed) ---- */
+	/* ---- On/off key timing (sequence.txt 源表第48-49行) ----
+	 * < 0.5 s                    -> invalid
+	 * 0.5 s .. 5 s               -> valid on/off, acts on RELEASE
+	 * > 5 s                      -> software reset, acts on RELEASE
+	 * "必须检测到信号上升、下降沿才触发" -> both edges, i.e. act on release. */
 	if (!s1_prev_valid) {
 		reset_rise = false;
-		s1_onoff_pressed     = onoff;
-		s1_onoff_start_ms    = onoff ? now : 0;
-		s1_onoff_reset_fired = false;
-		s1_onoff_acted       = false;
+		s1_onoff_pressed = onoff;
+		s1_onoff_start_ms = onoff ? now : 0;
+		s1_onoff_acted = false;
 		s1_prev_valid = true;
 	} else if (onoff && !onoff_prev) {              /* low->high: pressed */
-		s1_onoff_pressed     = true;
-		s1_onoff_start_ms    = now;
-		s1_onoff_reset_fired = false;
-		s1_onoff_acted       = false;
+		s1_onoff_pressed  = true;
+		s1_onoff_start_ms = now;
+		s1_onoff_acted    = false;
 	} else if (!onoff && onoff_prev) {              /* high->low: released */
-		s1_onoff_pressed = false;
-		/* OFF acts on release, unless this press already powered on */
-		if (!s1_onoff_acted &&
-		    (now - s1_onoff_start_ms) >= (int64_t)S1_ONOFF_OFF_MS) {
-			onoff_off = true;
-		}
-	}
-
-	if (onoff && s1_onoff_pressed) {
 		const int64_t held = now - s1_onoff_start_ms;
 
+		s1_onoff_pressed = false;
 		if (held >= (int64_t)S1_ONOFF_RESET_MS) {
-			/* 5.0 s: reset immediately (no release needed) */
-			if (!s1_onoff_reset_fired) {
-				onoff_long = true;
-			}
+			onoff_long = true;                  /* > 5 s: software reset */
 		} else if (held >= (int64_t)S1_ONOFF_ON_MS && !s1_onoff_acted) {
-			/* 250 ms: power on immediately (no release needed) */
-			onoff_on = true;
+			/* 0.5..5 s: valid on/off. Which one is decided by the state
+			 * machine below (T0/T4 -> power on, T2/T3 -> power off). */
+			onoff_on  = true;
+			onoff_off = true;
 		}
 	}
 
@@ -585,7 +582,6 @@ smS1State_t smS1Tick(uint32_t din)
 	/* ---- 3) Software reset: key released after >= 5 s (any state) ----
 	 * Enter SW_RESET: all outputs off, then T0/T1. */
 	if (onoff_long) {
-		s1_onoff_reset_fired = true;
 		s1EnterState(SM_S1_SW_RESET, din);
 		s1_prev_din = din;
 		return s1_state;

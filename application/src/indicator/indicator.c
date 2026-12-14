@@ -18,6 +18,7 @@ typedef enum {
 	INDICATOR_ON_MV     = 1500,   /* on level / breathing peak (mV) */
 	INDICATOR_PERIOD_MS = 4000,   /* breathing period */
 	INDICATOR_HALF_MS   = 2000,   /* half period: fade in / out, 2 s each */
+	INDICATOR_BLINK05_MS = 2000,  /* 0.5 Hz -> 1 s on / 1 s off         */
 	INDICATOR_BLINK2_MS = 500,    /* 2.0 Hz -> 250 ms on / 250 ms off */
 	INDICATOR_BLINK5_MS = 200,    /* 5.0 Hz -> 100 ms on / 100 ms off */
 } indicatorWaveParam_t;
@@ -93,6 +94,10 @@ void indicatorUpdate(void)
 
 	case INDICATOR_ON:
 		bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)INDICATOR_ON_MV);
+		return;
+
+	case INDICATOR_BLINK_0HZ5:
+		indicatorBlink((uint32_t)INDICATOR_BLINK05_MS);
 		return;
 
 	case INDICATOR_BLINK_2HZ:

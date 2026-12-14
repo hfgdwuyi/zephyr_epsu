@@ -46,7 +46,7 @@ static void s2T4SetPhase(uint8_t ph);
  *   classic : K3,K4,K7,K8_1,K8_2,K9,K10,K11,K12,K13 (no K6) */
 #define S2_RUN_RELAY_SOLO       (K3 | K4 | K6 | K7 | \
 				 K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
-#define S2_RUN_RELAY_CHASSIS    (K3 | K4 | K7 | \
+#define S2_RUN_RELAY_CHASSIS    (K3 | K7 | \
 				 K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
 /* UPS mode (md T3: mains lost after power-on), base set; same for solo and
  * classic, and K5 follows the trolley */
@@ -156,11 +156,15 @@ static void s2OutputStandby(uint32_t din)
 		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
 	}
 
-	doutWrite(SM_RELAY_ALL, S2_STANDBY_RELAY);
-	s2RelayLog("T0", S2_STANDBY_RELAY);
+	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
+	const uint64_t relay = (k_uptime_get() >= (int64_t)SM_T0_RELAY_DELAY_MS)
+			       ? (uint64_t)S2_STANDBY_RELAY : 0ULL;
+
+	doutWrite(SM_RELAY_ALL, relay);
+	s2RelayLog("T0", relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
-	indicatorSetMode(INDICATOR_BREATH);   /* standby -> breathing */
+	indicatorSetMode(INDICATOR_BLINK_0HZ5);   /* T0 standby: 0.5 Hz */
 
 	(void)din;
 }
@@ -173,7 +177,7 @@ static void s2OutputOffNoMains(void)
 	s2RelayLog("T1", 0);
 	doutWrite(SM_LED_ALL, 0);
 	doutWrite(SM_DRV_ALL, 0);
-	indicatorSetMode(INDICATOR_OFF);
+	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* T1: 5 Hz */
 }
 
 /* T2 outputs (LEDs + drivers): fixed part plus the trolley-conditional part. */
@@ -409,8 +413,9 @@ static void s2OutputShutdown(uint32_t din)
 	doutWrite(SM_DRV_ALL, drv);
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
 	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
-	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_2HZ
-					     : INDICATOR_BREATH);
+	/* T4: 2 Hz while waiting for Alive, 0.5 Hz once they are low */
+	indicatorSetMode((!ispc && !apphost) ? INDICATOR_BLINK_0HZ5
+					     : INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -420,7 +425,7 @@ static void s2OutputSwReset(void)
 	s2RelayLog("SW_RESET", 0);
 	doutWrite(SM_LED_ALL, 0);
 	doutWrite(SM_DRV_ALL, 0);
-	indicatorSetMode(INDICATOR_OFF);
+	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* hardware reset: 5 Hz */
 }
 
 static void s2OutputReset(void)
@@ -513,36 +518,28 @@ smS2State_t smS2Tick(uint32_t din)
 	bool onoff_off   = false;   /* ON  -> OFF: acts on release, >= 250 ms */
 	bool onoff_long  = false;   /* >= 5 s    : software reset, while pressed */
 
-	/* ---- On/off key timing (low->high = pressed) ---- */
+	/* ---- On/off key timing (sequence.txt 源表第48-49行) ----
+	 * < 0.5 s invalid; 0.5..5 s valid on/off; > 5 s software reset.
+	 * Both act on RELEASE (both edges must be seen). */
 	if (!s2_prev_valid) {
 		reset_rise = false;
-		s2_onoff_pressed     = onoff;
-		s2_onoff_start_ms    = onoff ? now : 0;
-		s2_onoff_reset_fired = false;
-		s2_onoff_acted       = false;
+		s2_onoff_pressed  = onoff;
+		s2_onoff_start_ms = onoff ? now : 0;
+		s2_onoff_acted    = false;
 		s2_prev_valid = true;
-	} else if (onoff && !onoff_prev) {              /* pressed */
-		s2_onoff_pressed     = true;
-		s2_onoff_start_ms    = now;
-		s2_onoff_reset_fired = false;
-		s2_onoff_acted       = false;
+	} else if (onoff && !onoff_prev) {
+		s2_onoff_pressed  = true;
+		s2_onoff_start_ms = now;
+		s2_onoff_acted    = false;
 	} else if (!onoff && onoff_prev) {              /* released */
-		s2_onoff_pressed = false;
-		if (!s2_onoff_acted &&
-		    (now - s2_onoff_start_ms) >= (int64_t)S2_ONOFF_OFF_MS) {
-			onoff_off = true;
-		}
-	}
-
-	if (onoff && s2_onoff_pressed) {
 		const int64_t held = now - s2_onoff_start_ms;
 
+		s2_onoff_pressed = false;
 		if (held >= (int64_t)S2_ONOFF_RESET_MS) {
-			if (!s2_onoff_reset_fired) {
-				onoff_long = true;
-			}
+			onoff_long = true;
 		} else if (held >= (int64_t)S2_ONOFF_ON_MS && !s2_onoff_acted) {
-			onoff_on = true;
+			onoff_on  = true;
+			onoff_off = true;
 		}
 	}
 
@@ -570,7 +567,6 @@ smS2State_t smS2Tick(uint32_t din)
 	/* ---- 3) Software reset: key released after >= 5 s (any state) ----
 	 * Enter SW_RESET: all outputs off, then T0/T1. */
 	if (onoff_long) {
-		s2_onoff_reset_fired = true;
 		s2EnterState(SM_S2_SW_RESET, din);
 		s2_prev_din = din;
 		return s2_state;

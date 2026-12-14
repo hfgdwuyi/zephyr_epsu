@@ -10,14 +10,17 @@
 #ifndef SM_TIMING_H
 #define SM_TIMING_H
 
-/* ---- On/off key (PPT-section 21) ----
+/* ---- T0 standby: K3/K10 close 10 s after PDM power-up ---- */
+#define SM_T0_RELAY_DELAY_MS 10000U
+
+/* ---- On/off key (sequence.txt, 源表第48-49行) ----
  *   OFF -> ON : System ON activated after 250 ms of press (acts while pressed)
  *   ON  -> OFF: System OFF activated on release, if pressed >= 250 ms
  *   reset     : PDM reset at 5.0 s of continuous press (acts while pressed);
  *               in the OFF state the 250 ms power-on happens first. */
-#define SM_KEY_ON_MS        250U
-#define SM_KEY_OFF_MS       250U
-#define SM_KEY_RESET_MS    5000U
+#define SM_KEY_ON_MS        500U   /* < 0.5 s invalid; 0.5~5 s valid (acts on release) */
+#define SM_KEY_OFF_MS       500U
+#define SM_KEY_RESET_MS    5000U   /* > 5 s software reset (acts on release) */
 
 /* ---- Power-on process (requirement item 2, PPT-21 "Default 20s") ---- */
 #define SM_POWERON_MS      20000U   /* 2.0 Hz LED blink window after power-on */
@@ -45,7 +48,11 @@
  * a non-zero value. */
 #define SM_PD_GRACE_MS         0U   /* 0 = cut the PD port with everything else */
 
-/* ---- PAC staggered power-up (requirement item 7) ---- */
-#define SM_PAC_STAGGER_MS   2000U   /* PAC1 (K4) -> PAC2 (K5) */
+/* ---- Power-up staggering inside T2 (sequence.txt K column) ----
+ * "已供电时：各 EFUSE 延时 100 ms，K4/K5 最后使能延时 3 s，
+ *  其他 PAC 继电器延时 100 ms；未供电则直接使能" */
+#define SM_EFUSE_STAGGER_MS  100U
+#define SM_PAC_OTHER_MS      100U
+#define SM_PAC_STAGGER_MS   3000U   /* K4/K5 last, +3 s */
 
 #endif /* SM_TIMING_H */

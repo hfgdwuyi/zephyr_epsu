@@ -30,8 +30,10 @@ typedef enum {
 	INDICATOR_BREATH,    /* 0->1.5V->0 breathing (4 s) */
 	INDICATOR_ON,        /* constant 1.5 V */
 	INDICATOR_MANUAL,    /* driven by bspAoutWrite() directly */
-	INDICATOR_BLINK_2HZ, /* 500 ms square: power on/off process */
-	INDICATOR_BLINK_5HZ, /* 200 ms square: configuration error (PPT-16) */
+	INDICATOR_BLINK_0HZ5, /* 2000 ms square: standby / shutdown done */
+	INDICATOR_BLINK_2HZ,  /* 500 ms square: power on/off process       */
+	INDICATOR_BLINK_5HZ,  /* 200 ms square: fault (T1 / config error /
+	                       * hardware reset)                          */
 } indicatorMode_t;
 
 /*! Set the indicator mode (applies immediately) */
