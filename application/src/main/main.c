@@ -61,12 +61,6 @@ int main(void)
 	}
 
 	bspBoardInit();
-
-	/* Heartbeat LED first: it must run whenever the program runs, so it is
-	 * started before the heavier subsystem init below (a stall there would
-	 * otherwise leave the "working" LED dark). */
-	heartbeatStart();
-
 	stateMachineInit();
 	bspWtdgInit();
 
@@ -80,9 +74,11 @@ int main(void)
 	tmp75Init();     
 	bspWtdgFeed();
 
+	/* LED heartbeat (original call order) */
+	heartbeatStart();
+
 	/* Fan self test: kept out of stateMachineInit() so that nothing in the
-	 * PWM path can delay/block the boot sequence (heartbeat LED + state
-	 * machine start first). */
+	 * PWM path can delay/block the boot sequence. */
 	fanCtrlInit();
 
 	/* ---- PSU periodic scheduler ---- */
