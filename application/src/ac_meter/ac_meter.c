@@ -13,7 +13,8 @@
  *     variance = sumsq / N - mean^2          (int64; max ~2.4e6, no overflow)
  *     rms_ac   = isqrt(variance)             (AC component = RMS of deltas)
  *     vin_rms  = rms_ac * 13956 / 100        (calibrated 2026-12-14:
- *              pin 1.648 V RMS at 230 Vac -> ratio 139.56)
+ *              2026-12-14 bench: 230 Vac reported 106.623 V with MUL 13956
+ *              -> required MUL = 13956 * 230/106.623 = 30105 (ratio 301.05)
  *
  *   Because the window is exactly one period, the result is independent of
  *   the integration start phase, and the DC offset (nominal 1.65 V) is
@@ -62,7 +63,7 @@ static const struct gpio_dt_spec zero_en_spec =
  * Applied to the RMS of the AC deviation around the mean:
  *   delta_peak(max swing) = 230 × 1.414 × 0.004773 ≈ 1.552 V
  *   rms_delta = 1.552 / 1.414 ≈ 1.097 V  →  × 20953 / 100 ≈ 229.8 V ✓ */
-#define AC_METER_VIN_SCALE_MUL 13956U
+#define AC_METER_VIN_SCALE_MUL 30105U
 #define AC_METER_VIN_SCALE_DIV 100U
 
 /* mV per LSB of the 12-bit ADC, VDDA = 3.3 V */
