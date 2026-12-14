@@ -74,12 +74,9 @@ int main(void)
 	tmp75Init();     
 	bspWtdgFeed();
 
-	/* LED heartbeat (original call order) */
-	heartbeatStart();
-
-	/* Fan self test: kept out of stateMachineInit() so that nothing in the
-	 * PWM path can delay/block the boot sequence. */
 	fanCtrlInit();
+
+	heartbeatStart();
 
 	/* ---- PSU periodic scheduler ---- */
 	schedulerStart();
