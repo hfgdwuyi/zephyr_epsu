@@ -163,6 +163,9 @@ DIN_SNAPSHOT_REGEX = re.compile(r"din=0x([0-9A-Fa-f]+)")
 STATE_LINE_REGEX = re.compile(r"S[12]:\s*->\s*\S.*$")
 
 # 与状态机相关的输入信号（固件 DIN 日志里的名字）
+# 不显示的调试/看门狗信号
+HIDDEN_DOUT = {"wdi", "dbg_led0", "dbg_led1", "dbg_led2"}
+
 SM_RELEVANT_DIN = {
     "IS_PC_ALIVE", "APP_HOST_ALIVE", "TROLLEY_CONN", "SYSTEM_RESET",
     "S1_CFG", "S2_CFG", "SOLO_CFG", "mains_ok", "grid_main_relay",
@@ -600,8 +603,10 @@ class SerialGuiApp:
             if getattr(self, "_need_full", False):
                 self._need_full = False
                 def hi_lo(mask, table):
-                    hi = [n for b, n in sorted(table.items()) if mask & (1 << b)]
-                    lo = [n for b, n in sorted(table.items()) if not (mask & (1 << b))]
+                    hi = [n for b, n in sorted(table.items())
+                          if (mask & (1 << b)) and n not in HIDDEN_DOUT]
+                    lo = [n for b, n in sorted(table.items())
+                          if not (mask & (1 << b)) and n not in HIDDEN_DOUT]
                     return ("HIGH: " + (" ".join(hi) if hi else "(none)") +
                             "  |  LOW: " + (" ".join(lo) if lo else "(none)"))
                 text.configure(state=tk.NORMAL)
