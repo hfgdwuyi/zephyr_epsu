@@ -48,7 +48,6 @@ void indicatorSetBreathFast(bool fast)
 	indicator_breath_fast = fast;
 }
 
-/* Triangle breathing: 0 -> 1500 -> 0; phase from k_uptime_get_32() (no drift) */
 /* Square wave blink: on for half the period, off for the other half.
  * Used for the power-on/off process (2.0 Hz) and config errors (5.0 Hz);
  * full amplitude, no fade - it must be recognisable as a blink, not breathing. */
@@ -81,9 +80,9 @@ void indicatorUpdate(void)
 		return;   /* driven by bspAoutWrite() directly */
 	}
 
-	/* While the on/off key is held: breathe at double frequency (key feedback) */
+	/* While the on/off key is held: 2 Hz square wave (key feedback) */
 	if (indicator_breath_fast) {
-		indicatorBreath((uint32_t)INDICATOR_PERIOD_MS / 2U);
+		indicatorBlink((uint32_t)INDICATOR_BLINK2_MS);
 		return;
 	}
 
