@@ -48,15 +48,15 @@ void indicatorSetBreathFast(bool fast)
 	indicator_breath_fast = fast;
 }
 
-/* Square wave blink: on for half the period, off for the other half.
- * Used for the power-on/off process (2.0 Hz) and config errors (5.0 Hz);
- * full amplitude, no fade - it must be recognisable as a blink, not breathing. */
+/* Declared before use: every indication (including the "blink" modes) is now
+ * driven by the triangle waveform. */
+static void indicatorBreath(uint32_t period_ms);
+
+/* The 0.5 / 2 / 5 Hz indications keep their periods but use the triangle
+ * waveform, so the panel LED fades up/down instead of switching on/off. */
 static void indicatorBlink(uint32_t period_ms)
 {
-	const uint32_t phase = k_uptime_get_32() % period_ms;
-
-	bspAoutWrite(AOUT_PWR_ON_OFF,
-		     (phase < (period_ms / 2U)) ? (int16_t)INDICATOR_ON_MV : 0);
+	indicatorBreath(period_ms);
 }
 
 static void indicatorBreath(uint32_t period_ms)
