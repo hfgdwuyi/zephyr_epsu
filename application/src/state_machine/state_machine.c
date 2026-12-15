@@ -511,9 +511,17 @@ bool smCfgUnchanged(uint32_t din)
 	if (!g_system_locked) {
 		return false;
 	}
-	const bool s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
-	const bool s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
+	const bool s1   = (din & BIT(DIN_S1_SYSTEM_CONFIG))   != 0U;
+	const bool s2   = (din & BIT(DIN_S2_SYSTEM_CONFIG))   != 0U;
+	const bool solo = (din & BIT(DIN_SOLO_SYSTEM_CONFIG)) != 0U;
 
-	return ((g_system == SYSTEM_S1) && s1 && !s2) ||
-	       ((g_system == SYSTEM_S2) && !s1 && s2);
+	if (!(((g_system == SYSTEM_S1) && s1 && !s2) ||
+	      ((g_system == SYSTEM_S2) && !s1 && s2))) {
+		return false;
+	}
+	/* S2 的 solo/classic 也是配置的一部分：变了同样必须复位后才生效 */
+	if (g_system == SYSTEM_S2 && solo != g_solo) {
+		return false;
+	}
+	return true;
 }

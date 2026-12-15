@@ -787,6 +787,8 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_RUN:   /* T2 running */
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);         /* mains lost -> T3 */
+		} else if (onoff_off && !s1_onoff_acted && !smCfgUnchanged(din)) {
+			printk("S1: config changed -> power-off ignored, hold 5 s to reset\n");
 		} else if (onoff_off && !s1_onoff_acted) {
 			s1_onoff_acted = true;                   /* this press already acted */
 			s1EnterState(SM_S1_SHUTDOWN, din);       /* 24V OK -> shutdown */
