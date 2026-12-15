@@ -175,10 +175,12 @@ static void s1OutputStandby(uint32_t din)
 	/* TC-cable signals in standby: "S1逻辑功能测试.md" T0 lists the trolley
 	 * LED/drivers as enabled (2 s debounced) even while not powered on, and
 	 * PPT-section 22 groups K01/PH1 with the direct-controlled signals. */
-	/* TC 六信号：只有 K01(trolley_enable_drv) 与开关机无关，待机也驱动；
-	 * V367 LED、TRL_MU_CONN_ISPC 必须在开机状态才输出，PAC1/PAC2 同。 */
+	/* TC 六信号：1(K01)、4(V367 LED)、5(TRL_MU_ISPC) 与开关机无关，
+	 * 待机也直接输出；2(PAC2/K5 是 S2)、3(AppHost_Site_ON 是 S2)、
+	 * 6(PAC1/PAC2) 只在开机状态输出。 */
 	if (trolley) {
-		drv |= DRV_TROLLEY_EN;
+		led |= LED_TROLLEY_CONNECTED;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;
 	}
 
 	doutWrite(SM_RELAY_ALL, relay);
