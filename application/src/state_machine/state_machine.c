@@ -440,6 +440,12 @@ void stateMachineTick(void)
 	 * fight every 1 ms tick, which the operator saw as a flickering
 	 * ("爆闪") panel LED. */
 
+	/* 配置变化（S1/S2 或 S2 的 solo/classic）：用 5 Hz 指示故障状态，
+	 * 直到 5 s 复位重新检测后才恢复原指示。 */
+	if (g_system_locked && !smCfgUnchanged(din)) {
+		indicatorSetMode(INDICATOR_BLINK_5HZ);
+	}
+
 	/* ---- TC 直接控制信号：只跟小车连接状态有关，与开关机无关 ----
 	 * 1) K01=trolley_enable_drv  4) V367 LED_TROLLEY_CONNECTED
 	 * 5) TRL_MU_CONN_ISPC（以及 S2 的 TRL_MU_CONN_MCU）
