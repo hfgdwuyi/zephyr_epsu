@@ -201,6 +201,9 @@ static inline bool sm230VLedOn(void)
 }
 
 /* Use these in the per-state LED sets instead of the raw bits. */
+/* 输入 AC 指示：跟 ME_BOX_ERROR（市电正常）信号 */
+#define LED_GRID_COND(d) (isMainsOk(d) ? (uint64_t)LED_GRID_PWR_IN : 0ULL)
+
 #define LED_PWR24V_COND  (sm24VLedOn()  ? (uint64_t)LED_PWR24V_ON  : 0ULL)
 #define LED_PAC230V_COND (sm230VLedOn() ? (uint64_t)LED_PAC230V_ON : 0ULL)
 
