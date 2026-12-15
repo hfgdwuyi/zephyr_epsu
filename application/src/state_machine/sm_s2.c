@@ -488,6 +488,9 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	printk("S2: -> %s\n", s2StateName(st));
 
 	s2_k5_state = 0U;          /* restart the PAC2 stagger */
+	/* T4 相位必须在进入新状态时复位，否则上一次关机停在 DC_OFF，
+	 * 下次进 T4 会立刻把负载关掉（Alive 还是高电平也照关）。 */
+	s2T4SetPhase(S2_T4_WAIT_ALIVE);
 	s2_alive_ispc_fault    = false;
 	s2_alive_apphost_fault = false;
 	if (st == SM_S2_STANDBY) {
