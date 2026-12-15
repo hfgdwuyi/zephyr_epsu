@@ -242,6 +242,9 @@ static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
 
 /* ==================== Public API ==================== */
 
+/*! 上电后第一次进入 T0 已经过了 10 s 充电延时（跨 S1/S2 共享） */
+extern bool smT0DelayDone;
+
 /*! true if the live DIP still matches the latched system mode */
 bool smCfgUnchanged(uint32_t din);
 

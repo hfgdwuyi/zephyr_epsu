@@ -160,6 +160,8 @@ static const char *systemName(smSystem_t sys)
  * sequence.txt T4: "不一致需强制 reset" (done after the outputs are cut). */
 static bool g_cfg_mismatch;
 
+bool smT0DelayDone;
+
 
 /* ---- Digital input change log ----
  * 打印所有输入信号的边沿（含变高与变低），例如 Alive 掉下去也会打印。

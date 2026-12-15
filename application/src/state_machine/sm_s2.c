@@ -496,10 +496,8 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 	if (st == SM_S2_STANDBY) {
 		/* 只有上电/复位后的第一次进待机才重新等 10 s；
 		 * S2 solo<->classic 切换只是重进状态机，K3/K10 不能掉。 */
-		static bool first = true;
-
-		if (first) {
-			first = false;
+		if (!smT0DelayDone) {
+			smT0DelayDone = true;
 			s2_t0_since_ms = k_uptime_get();
 		} else {
 			s2_t0_since_ms = k_uptime_get() - (int64_t)SM_T0_RELAY_DELAY_MS;
