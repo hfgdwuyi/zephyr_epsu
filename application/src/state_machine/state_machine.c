@@ -408,6 +408,17 @@ void stateMachineTick(void)
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
 
+	/* 软件复位（按键 5 s）与硬件复位都必须让配置重新检测，
+	 * 否则复位后 g_system 仍是旧值，开机时 smCfgUnchanged() 永远为 false。 */
+	if ((state == (int)SM_S1_SW_RESET) || (state == (int)SM_S1_RESET)) {
+		if (g_system_locked) {
+			g_system_locked  = false;
+			g_pending        = SYSTEM_NONE;
+			g_pending_timing = false;
+			printk("STATEMACHINE: reset -> re-detect config\n");
+		}
+	}
+
 	/* 配置变化不再自动重采样：开机前发现 DIP 与锁存模式不一致时，
 	 * smCfgUnchanged() 会拒绝开机，必须按 5 s 复位重新检测后才生效。 */
 
