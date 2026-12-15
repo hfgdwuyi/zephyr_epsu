@@ -321,7 +321,14 @@ static int16_t ntcInterpolate(uint32_t r_ohm)
  * NTC raw ADC count → temperature × 10.
  * Returns INT16_MIN on fault (ADC not ready, open, or short to Vcc).
  */
+static int16_t tempFromRawOff(uint32_t raw, uint32_t offset_mv);
+
 static int16_t tempFromRaw(uint32_t raw)
+{
+	return tempFromRawOff(raw, NTC_ADC_OFFSET_MV);
+}
+
+static int16_t tempFromRawOff(uint32_t raw, uint32_t offset_mv)
 {
 	if (raw == 0 || raw >= NTC_HW_ADC_MAX) {
 		return INT16_MIN;   /* open / short to Vcc  */
@@ -330,7 +337,7 @@ static int16_t tempFromRaw(uint32_t raw)
 	/* Vadc(mV) = raw × Vref / ADCmax
 	 * 实测（2026-12-15）两路 NTC 引脚电压都比换算值高 0.1 V，
 	 * 这里补偿 NTC_ADC_OFFSET_MV。 */
-	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX + NTC_ADC_OFFSET_MV;
+	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX + offset_mv;
 
 	if (v_mv >= NTC_HW_VREF_MV) {
 		return INT16_MIN;   /* NTC disconnected or short to Vref */
@@ -469,6 +476,10 @@ static uint32_t tempFromRawU(uint32_t raw)
 	return (uint32_t)tempFromRaw(raw);
 }
 
+/* 每路 NTC 的实测偏移不同：temp1 153 mV、temp2 104 mV（2026-12-15） */
+static uint32_t temp1FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 153U); }
+static uint32_t temp2FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 104U); }
+
 static const sensorChanCfg_t sensor_cfg[] = {
 	/* PDC rails: base rate (50 ms) — power output, fastest quantity */
 	{ AIN_ADC_PDC0,     1,  2, false, pdc24vMvFromRaw },   /* 24V rail: op-amp ×10 */
@@ -485,8 +496,8 @@ static const sensorChanCfg_t sensor_cfg[] = {
 	{ AIN_ADC_5V0,     10,  2, false, div2MvFromRaw }, /* 2:1 divider (measured 2.034, +1.7%) */
 	{ AIN_ADC_3V3,     10,  2, false, div2MvFromRaw },
 	/* NTC temperature: 1 s — slow thermal time constant */
-	{ AIN_ADC_TEMP1,   20,  3, true,  tempFromRawU },
-	{ AIN_ADC_TEMP2,   20,  3, true,  tempFromRawU },
+	{ AIN_ADC_TEMP1,   20,  3, true,  temp1FromRawU },
+	{ AIN_ADC_TEMP2,   20,  3, true,  temp2FromRawU },
 };
 
 static volatile uint32_t filtered_raw[BSP_AIN_NUMBER];   /* IIR state per channel */
