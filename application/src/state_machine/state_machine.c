@@ -408,43 +408,8 @@ void stateMachineTick(void)
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
 
-	/* ---- 配置二次检测（上电一次 + 待机期间实时刷新）----
-	 * 需求：上电检测完成后进入指定模式；若此后跳线发生变化（例如 S1、S2
-	 * 同时接入这种非法组合），再次开机必须不能开机，而应处于错误状态。
-	 * 原实现只在"进入 RUN 那一 tick"比较，此时已经开机（继电器已闭合），
-	 * 太晚。现在改为：只要不在 RUN/UPS（即待机、关机、复位、错误态），
-	 * 每 tick 都实时比较 DIP 与锁存模式，不一致立刻解锁重新采样，
-	 * 于是非法组合会在按键之前就被判成配置错误。
-	 * 运行中（T2/T3）不检查，符合"运行过程中不检查跳线"。 */
-	if (g_system_locked &&
-	    g_prev_state != (int)SM_S1_RUN && g_prev_state != (int)SM_S1_UPS) {
-		static bool    s_diff;
-		static int64_t s_diff_ms;
-
-		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
-		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
-		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
-				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
-		const int64_t now_ms = k_uptime_get();
-
-		if (same) {
-			s_diff = false;      /* back to the latched pattern: cancel */
-		} else {
-			if (!s_diff) {
-				s_diff    = true;
-				s_diff_ms = now_ms;
-			} else if ((now_ms - s_diff_ms) >= SM_CFG_RECHECK_MS) {
-				/* 只有 DIP 稳定不一致 200 ms 才解锁重判，
-				 * 避免输入抖动把系统打成 none 而"无法开机"。 */
-				s_diff           = false;
-				g_system_locked  = false;
-				g_pending        = SYSTEM_NONE;
-				g_pending_timing = false;
-				printk("STATEMACHINE: config changed (s1=%d s2=%d) -> re-detect\n",
-				       (int)live_s1, (int)live_s2);
-			}
-		}
-	}
+	/* 配置变化不再自动重采样：开机前发现 DIP 与锁存模式不一致时，
+	 * smCfgUnchanged() 会拒绝开机，必须按 5 s 复位重新检测后才生效。 */
 
 	/* NOTE: LED_PWR_24V_ON / LED_PAC230V_ON are driven only by the per-state
 	 * LED set in sm_s1/sm_s2. Writing them here as well made the two writers
