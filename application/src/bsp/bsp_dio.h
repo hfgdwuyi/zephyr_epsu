@@ -42,7 +42,8 @@
 #define DOUT_K13_EN                DOUT_IDX(k13_en)               /* PB6  */
 
 /* Panel LED indicators */
-#define DOUT_LED_PWR_24V_ON         DOUT_IDX(led_pwr_24_on)        /* PD0  */
+/* 实测：面板上标 24V 的灯实际接在 PAC230V 的位、标 230V 的接在 PWR_24V 的位，两路对调 */
+#define DOUT_LED_PWR_24V_ON         DOUT_IDX(led_pac230v_on)       /* 面板 24V 灯 */
 #define DOUT_LED_CP_24V_ON         DOUT_IDX(led_cp_24v_on)       /* PD1  */
 #define DOUT_LED_GRID_PWR_IN       DOUT_IDX(led_grid_pwr_in)      /* PD2  */
 #define DOUT_LED_UPS_IN            DOUT_IDX(led_ups_in)           /* PD3  */
@@ -53,7 +54,7 @@
 #define DOUT_LED_S1_SYS_ON         DOUT_IDX(led_s1_sys_on)        /* PD9  */
 #define DOUT_LED_S2_SYS_ON         DOUT_IDX(led_s2_sys_on)        /* PD10 */
 #define DOUT_LED_APP_HOST_ON       DOUT_IDX(led_app_host_on)      /* PD12 */
-#define DOUT_LED_PAC230V_ON        DOUT_IDX(led_pac230v_on)       /* PD8  */
+#define DOUT_LED_PAC230V_ON        DOUT_IDX(led_pwr_24_on)        /* 面板 230V 灯 */
 
 /* PC8-10 tri-color LEDs moved to bsp_led (bsp_led.h); not in the DOUT bitmap */
 
