@@ -185,10 +185,11 @@ static inline bool sm24VLedOn(void)
 static inline bool sm230VLedOn(void)
 {
 	extern uint32_t acMeterGetVinRmsMv(void);
-	extern bool     acMeterAcPresent(void);
 
-	/* 市电消失时 RMS 可能保留上一次的值，必须同时要求 AC 存在 */
-	return acMeterAcPresent() && (acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV);
+	/* 只按采样值判断：ac_meter 在无过零时会把 RMS 清 0，所以 >220 V 即
+	 * "有市电"。原来叠加 acMeterAcPresent()，只要过零中断还有噪声边沿，
+	 * 该标志就保持 true，灯就不灭。 */
+	return acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
 }
 
 /* Use these in the per-state LED sets instead of the raw bits. */
