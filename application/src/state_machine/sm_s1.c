@@ -772,8 +772,14 @@ smS1State_t smS1Tick(uint32_t din)
 		/* 市电恢复：只关 K2、使能 K3，其余输出按待机(T0)状态；
 		 * 不重新等 10 s 充电延时。 */
 		if (isMainsOk(din)) {
-			s1EnterState(SM_S1_STANDBY, din);
-			s1_t0_since_ms = k_uptime_get() - (int64_t)SM_T0_RELAY_DELAY_MS;
+			/* 市电恢复：只把 K2 断掉、K3 使能；PDC(DC) 不能关，所以回 RUN
+			 * (T2) 而不是 T0，并保留 K4/K5 的序列状态。 */
+			const uint8_t k45s = s1_k45_state;
+			const int64_t k45m = s1_k45_ms;
+
+			s1EnterState(SM_S1_RUN, din);
+			s1_k45_state = k45s;
+			s1_k45_ms    = k45m;
 			break;
 		}
 
