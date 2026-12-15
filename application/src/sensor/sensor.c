@@ -46,7 +46,7 @@ typedef enum {
 	NTC_HW_RFIXED_OHM  = 1000,    /* upper arm Rf (1k) */
 	NTC_HW_ADC_BITS    = 12,
 	NTC_HW_ADC_MAX     = (1U << NTC_HW_ADC_BITS) - 1,   /* 4095 */
-	NTC_ADC_OFFSET_MV  = 100,      /* 实测校准：引脚电压比换算值高 0.1 V */
+	NTC_ADC_OFFSET_MV  = 153,      /* 实测校准 2026-12-15：31.2C 读数对应实际 2.970 V，偏移 153 mV */
 } ntcHwParam_t;
 
 /* ─── lookup table entry ─── */
