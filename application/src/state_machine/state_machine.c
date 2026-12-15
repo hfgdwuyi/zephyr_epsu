@@ -367,6 +367,17 @@ void stateMachineTick(void)
 		/* A >= 5 s on/off hold is a software reset (re-samples the DIP). */
 		configErrorOnOffTick(din);
 
+		/* 配置错误时按开机键：LED 指示当前（错误）状态，并提示原因。 */
+		{
+			static bool prev_key;
+			const bool  key = isOnOffActive(din);
+
+			if (key && !prev_key) {
+				printk("STATEMACHINE: config error, power-on ignored (fix DIP / hold 5 s to reset)\n");
+			}
+			prev_key = key;
+		}
+
 		if (g_system_locked) {
 			/* Latched config error: 5.0 Hz blinking of the system ON/OFF
 			 * LED (PPT-section 16 rules 3 / 4). Clearly distinct from the
