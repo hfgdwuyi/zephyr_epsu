@@ -353,10 +353,8 @@ static void s1OutputUps(uint32_t din)
 			s1_t3_phase    = S1_T3_WAIT_ALIVE;
 			s1_t3_phase_ms = now;
 		} else {
-			/* 市电掉电切到 UPS：DC 输出保持（与 T2 相同），
-			 * 另加 K2（UPS DIS）表示正在用 UPS 供电。DC 只有在
-			 * Alive 信号无效后才允许关闭（见 T3 的关机子序列）。 */
-			relay = S1_RUN_RELAY | K2;
+			/* Still running on UPS: Site_ON HIGH, K2|K10 only. */
+			relay = S1_UPS_RELAY;
 			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
@@ -727,7 +725,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_STANDBY:   /* T0 standby */
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on) {
+		} else if (onoff_on && s1Check24V("power-on")) {
 			s1_onoff_acted = true;                   /* this press already acted */
 			s1EnterState(SM_S1_RUN, din);            /* 24V OK -> power on */
 		}
@@ -742,7 +740,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_RUN:   /* T2 running */
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);         /* mains lost -> T3 */
-		} else if (onoff_off && !s1_onoff_acted) {
+		} else if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
 			s1_onoff_acted = true;                   /* this press already acted */
 			s1EnterState(SM_S1_SHUTDOWN, din);       /* 24V OK -> shutdown */
 		}
@@ -755,7 +753,7 @@ smS1State_t smS1Tick(uint32_t din)
 		 * The WAIT_ALIVE / DC_WAIT / DONE phases are advanced in
 		 * s1OutputUps(); only DONE leaves this state. */
 		if (s1_t3_phase == S1_T3_RUN) {
-			if (onoff_off && !s1_onoff_acted) {
+			if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
 				s1_onoff_acted = true;
 				printk("S1 T3: shutdown command -> Site_ON low\n");
 				s1_t3_phase    = S1_T3_WAIT_ALIVE;
@@ -770,7 +768,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on) {
+		} else if (onoff_on && s1Check24V("power-on")) {
 			/* 按键块在触发 onoff_on 时已把它置位，这里不能再要求
 			 * !onoff_acted，否则从 T4 永远无法再次开机。 */
 			s1EnterState(SM_S1_RUN, din);            /* press again -> T2 */

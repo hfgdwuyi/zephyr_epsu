@@ -652,7 +652,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_STANDBY:   /* T0 standby */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		} else if (onoff_on) {
+		} else if (onoff_on && s2Check24V("power-on")) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_RUN, din);       /* 24V OK -> power on */
 		}
@@ -667,7 +667,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_RUN:   /* T2 running */
 		if (!mains) {
 			s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
-		} else if (onoff_off && !s2_onoff_acted) {
+		} else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_SHUTDOWN, din);  /* 24V OK -> shutdown */
 		}
@@ -681,20 +681,14 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 		/* 市电恢复 -> 回到 T2（本表"下一状态 T1 或 T2"）*/
 		else if (mains) {
-			/* UPS -> AC：保持继电器与 PAC2(K5) 状态，不重新初始化 */
-			const uint8_t k5_state = s2_k5_state;
-			const int64_t k5_ms    = s2_k5_ms;
-
 			s2EnterState(SM_S2_RUN, din);
-			s2_k5_state = k5_state;
-			s2_k5_ms    = k5_ms;
 		}
 		break;
 
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on) {
+		} else if (onoff_on && s2Check24V("power-on")) {
 			/* 按键块在触发 onoff_on 时已把它置位，这里不能再要求
 			 * !onoff_acted，否则从 T4 永远无法再次开机。 */
 			s2EnterState(SM_S2_RUN, din);            /* press again -> T2 */
