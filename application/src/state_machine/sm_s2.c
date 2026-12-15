@@ -681,7 +681,13 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 		/* 市电恢复 -> 回到 T2（本表"下一状态 T1 或 T2"）*/
 		else if (mains) {
+			/* UPS -> AC：保持继电器与 PAC2(K5) 状态，不重新初始化 */
+			const uint8_t k5_state = s2_k5_state;
+			const int64_t k5_ms    = s2_k5_ms;
+
 			s2EnterState(SM_S2_RUN, din);
+			s2_k5_state = k5_state;
+			s2_k5_ms    = k5_ms;
 		}
 		break;
 
