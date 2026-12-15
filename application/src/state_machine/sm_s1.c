@@ -457,7 +457,7 @@ static void s1OutputShutdown(uint32_t din)
 	/* TC 的 1/4/5 三条与开关机无关：关机过程中也要保持 */
 	if (isTrolleyConnectedDebounced()) {
 		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
 	}
 
 	switch (s1_t4_phase) {
