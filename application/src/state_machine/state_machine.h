@@ -179,9 +179,6 @@ static inline bool isAppHostOn(uint32_t din)
 
 static inline bool sm24VLedOn(void)
 {
-	/* 只用 sensor 线程发布的缓存值，绝不在状态机 tick 里直接读 ADC：
-	 * 之前加过 bspAinReadRaw() 每 1 ms 读一次，与 sensor/ac_meter 线程
-	 * 的采样冲突，导致整个 PDC0 通道读数变成 0（开机 24V 检查 FAIL）。 */
 	return sensorGetPhys(SM_24V_AIN_CH) > SM_24V_LED_MIN_MV;
 }
 
@@ -189,9 +186,6 @@ static inline bool sm230VLedOn(void)
 {
 	extern uint32_t acMeterGetVinRmsMv(void);
 
-	/* 只按采样值判断：ac_meter 在无过零时会把 RMS 清 0，所以 >220 V 即
-	 * "有市电"。原来叠加 acMeterAcPresent()，只要过零中断还有噪声边沿，
-	 * 该标志就保持 true，灯就不灭。 */
 	return acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
 }
 
