@@ -46,6 +46,7 @@ typedef enum {
 	NTC_HW_RFIXED_OHM  = 1000,    /* upper arm Rf (1k) */
 	NTC_HW_ADC_BITS    = 12,
 	NTC_HW_ADC_MAX     = (1U << NTC_HW_ADC_BITS) - 1,   /* 4095 */
+	NTC_ADC_OFFSET_MV  = 100,      /* 实测校准：引脚电压比换算值高 0.1 V */
 } ntcHwParam_t;
 
 /* ─── lookup table entry ─── */
@@ -326,8 +327,10 @@ static int16_t tempFromRaw(uint32_t raw)
 		return INT16_MIN;   /* open / short to Vcc  */
 	}
 
-	/* Vadc(mV) = raw × Vref / ADCmax */
-	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX;
+	/* Vadc(mV) = raw × Vref / ADCmax
+	 * 实测（2026-12-15）两路 NTC 引脚电压都比换算值高 0.1 V，
+	 * 这里补偿 NTC_ADC_OFFSET_MV。 */
+	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX + NTC_ADC_OFFSET_MV;
 
 	if (v_mv >= NTC_HW_VREF_MV) {
 		return INT16_MIN;   /* NTC disconnected or short to Vref */
