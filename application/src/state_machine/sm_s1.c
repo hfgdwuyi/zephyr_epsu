@@ -357,8 +357,13 @@ static void s1OutputUps(uint32_t din)
 		} else {
 			/* UPS 运行中：DC 输出保持（与 T2 相同），另加 K2（UPS DIS）。
 			 * DC 只有在 Alive 无效后才允许关闭。 */
-			/* 市电恢复：只切换 K2(UPS DIS)/K3，不离开 T3、不重新初始化 */
-			relay = S1_RUN_RELAY | ((k_uptime_get() >= 0 && isMainsOk(din)) ? 0ULL : (uint64_t)K2);
+			/* T3(UPS)：PAC(K4~K7) 与 K3 都要断开，只保留
+			 * K2(UPS DIS) + DC 使能(K8_1/K9/K10/K11/K12/K13)。
+			 * 市电恢复只把 K2 断掉，仍在 T3、不重新初始化。 */
+			/* K2(UPS DIS) 与 K3(充电) 互斥：市电在时只给 K3，
+			 * 市电断时只给 K2。PAC(K4~K7) 在 T3 始终断开。 */
+			relay = (K8_1 | K9 | K10 | K11 | K12 | K13) |
+				(isMainsOk(din) ? (uint64_t)K3 : (uint64_t)K2);
 			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
@@ -448,6 +453,12 @@ static void s1OutputShutdown(uint32_t din)
 	uint64_t relay;
 	uint64_t led = LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;  /* Site_ON low */
+
+	/* TC 的 1/4/5 三条与开关机无关：关机过程中也要保持 */
+	if (isTrolleyConnectedDebounced()) {
+		led |= LED_TROLLEY_CONNECTED;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;
+	}
 
 	switch (s1_t4_phase) {
 	case S1_T4_WAIT_ALIVE:

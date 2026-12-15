@@ -150,6 +150,12 @@ static void s2OutputStandby(uint32_t din)
 		       LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
+	/* TC 的 1/4/5 三条与开关机无关：关机过程中也要保持 */
+	if (isTrolleyConnectedDebounced()) {
+		led |= LED_TROLLEY_CONNECTED;
+		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+	}
+
 	/* TC-cable signals follow the (2 s debounced) trolley connection even in
 	 * standby, per the S2 logic test sheets T0 and PPT-section 22. */
 	/* S2 与开关机无关的三条：1(K01)、4(V367 LED)、5(TRL_MU MCU/ISPC)。
