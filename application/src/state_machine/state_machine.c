@@ -427,6 +427,19 @@ void stateMachineTick(void)
 	 * fight every 1 ms tick, which the operator saw as a flickering
 	 * ("爆闪") panel LED. */
 
+	/* ---- TC 直接控制信号：只跟小车连接状态有关，与开关机无关 ----
+	 * 1) K01=trolley_enable_drv  4) V367 LED_TROLLEY_CONNECTED
+	 * 5) TRL_MU_CONN_ISPC（以及 S2 的 TRL_MU_CONN_MCU）
+	 * 在所有状态（含待机/关机/UPS/T1/复位/错误态）都按连接状态驱动。 */
+	{
+		const bool trl = isTrolleyConnectedDebounced();
+
+		bspDoutSetBitmap(LED_TROLLEY_CONNECTED, trl);
+		bspDoutSetBitmap(DRV_TROLLEY_EN,        trl);
+		bspDoutSetBitmap(DRV_TRL_MU_IS_PC,      trl);
+		bspDoutSetBitmap(DRV_TRL_MU_MCU, (g_system == SYSTEM_S2) ? trl : false);
+	}
+
 	/* ---- IS_PC / APP_HOST indicators (PD7/PD12, global) ----
 	 * 只有在开机（T2 运行）、UPS（T3）或关机过程（T4，PC 还在关）时才
 	 * 跟随 Alive 输入点亮；待机/复位等状态下必须熄灭，否则上电后只要
