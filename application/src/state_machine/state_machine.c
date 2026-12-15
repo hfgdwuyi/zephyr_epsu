@@ -393,10 +393,12 @@ void stateMachineTick(void)
 	}
 
 	/* ---- Grid/UPS indicators (PD2/PD3, global) ----
-	 * Condition: ME_BOX_ERROR high AND PA6 (AIN_ADC_PDC0) > 2.2 V.
-	 * True -> mains LED (PD2); false -> UPS LED (PD3). */
-	const bool mains_ok = isMainsOk(din) &&
-			      (sensorGetPhys(AIN_ADC_PDC0) > 2200U);
+	 * 只看输入市电信号 ME_BOX_ERROR：
+	 *   有市电 -> GRID 灯亮、UPS 灯灭
+	 *   无市电 -> GRID 灯灭、UPS 灯亮
+	 * 之前额外要求 24V(PA6) > 2.2V，24V 轨为 0 时会被误判成"没市电"，
+	 * 导致 AC 模式下 UPS_IN 灯也亮。 */
+	const bool mains_ok = isMainsOk(din);
 
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
