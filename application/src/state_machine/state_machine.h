@@ -179,7 +179,15 @@ static inline bool isAppHostOn(uint32_t din)
 
 static inline bool sm24VLedOn(void)
 {
-	return sensorGetPhys(SM_24V_AIN_CH) > SM_24V_LED_MIN_MV;
+	/* 与 230 V 灯同样的思路：只看当前采样值本身。
+	 * sensorGetPhys() 是"多速率抽取 + 缓存"的发布值，这里直接取本次
+	 * ADC 原始值换算成引脚 mV 再乘 10（PDC0 是 24 V 运放级 x10），
+	 * 避免缓存值在掉电瞬间滞后导致灯不灭。 */
+	extern uint32_t bspAinReadRaw(uint8_t ch);
+
+	const uint32_t pin_mv = (bspAinReadRaw(SM_24V_AIN_CH) * 3300U) / 4095U;
+
+	return (pin_mv * 10U) > SM_24V_LED_MIN_MV;
 }
 
 static inline bool sm230VLedOn(void)
