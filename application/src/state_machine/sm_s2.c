@@ -324,8 +324,11 @@ static void s2OutputUps(uint32_t din)
 	 * keep running on UPS, both Site_ON stay HIGH, no shutdown action. */
 	drv |= DRV_IS_PC_SITE | DRV_APP_HOST;
 
-	doutWriteKeep(SM_RELAY_ALL, S2_UPS_RELAY, K5);
-	s2RelayLog("T3", S2_UPS_RELAY);
+	/* K2(UPS DIS) 与 K3 互斥：市电在 -> K3，市电断 -> K2；PAC 在 T3 关闭 */
+	const uint64_t ups_relay = (S2_UPS_RELAY & ~(uint64_t)K2) |
+				   (isMainsOk(din) ? (uint64_t)K3 : (uint64_t)K2);
+	doutWriteKeep(SM_RELAY_ALL, ups_relay, K5);
+	s2RelayLog("T3", ups_relay);
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
 	bspDoutSetBitmap(K5, trolley);
@@ -685,6 +688,17 @@ smS2State_t smS2Tick(uint32_t din)
 		break;
 
 	case SM_S2_UPS:   /* T3 UPS mode (sequence.txt) */
+		/* 市电恢复：直接回开机状态(T2)，K2 断、K3 通，其余保持 */
+		if (isMainsOk(din)) {
+			const uint8_t k5s = s2_k5_state;
+			const int64_t k5m = s2_k5_ms;
+
+			s2EnterState(SM_S2_RUN, din);
+			s2_k5_state = k5s;
+			s2_k5_ms    = k5m;
+			break;
+		}
+
 		/* "如果没有关机操作，等待 15min 自动关机" */
 		if ((now - s2_entry_ms) >= (int64_t)SM_UPS_AUTO_OFF_MS) {
 			printk("S2 T3: 15 min without a shutdown command -> all off\n");
