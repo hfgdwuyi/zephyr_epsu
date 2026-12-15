@@ -242,6 +242,9 @@ static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
 
 /* ==================== Public API ==================== */
 
+/*! true if the live DIP still matches the latched system mode */
+bool smCfgUnchanged(uint32_t din);
+
 /*! Init: does not drive any pin; the first tick enters the initial sub-state */
 void stateMachineInit(void);
 

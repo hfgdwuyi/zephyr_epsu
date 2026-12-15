@@ -353,8 +353,9 @@ static void s1OutputUps(uint32_t din)
 			s1_t3_phase    = S1_T3_WAIT_ALIVE;
 			s1_t3_phase_ms = now;
 		} else {
-			/* Still running on UPS: Site_ON HIGH, K2|K10 only. */
-			relay = S1_UPS_RELAY;
+			/* UPS 运行中：DC 输出保持（与 T2 相同），另加 K2（UPS DIS）。
+			 * DC 只有在 Alive 无效后才允许关闭。 */
+			relay = S1_RUN_RELAY | K2;
 			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
@@ -726,8 +727,12 @@ smS1State_t smS1Tick(uint32_t din)
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
 		} else if (onoff_on) {
-			s1_onoff_acted = true;                   /* this press already acted */
-			s1EnterState(SM_S1_RUN, din);            /* 24V OK -> power on */
+			if (!smCfgUnchanged(din)) {
+				printk("S1: config changed since power-up -> power-on refused, hold 5 s to reset\n");
+				break;
+			}
+			s1_onoff_acted = true;
+			s1EnterState(SM_S1_RUN, din);
 		}
 		break;
 
@@ -769,9 +774,11 @@ smS1State_t smS1Tick(uint32_t din)
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
 		} else if (onoff_on) {
-			/* 按键块在触发 onoff_on 时已把它置位，这里不能再要求
-			 * !onoff_acted，否则从 T4 永远无法再次开机。 */
-			s1EnterState(SM_S1_RUN, din);            /* press again -> T2 */
+			if (!smCfgUnchanged(din)) {
+				printk("S1: config changed since power-up -> power-on refused, hold 5 s to reset\n");
+				break;
+			}
+			s1EnterState(SM_S1_RUN, din);
 		}
 		break;
 

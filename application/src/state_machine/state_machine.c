@@ -502,3 +502,16 @@ void stateMachineTick(void)
 	}
 	g_prev_state = state;
 }
+
+/*! true if the live DIP still matches the latched system mode */
+bool smCfgUnchanged(uint32_t din)
+{
+	if (!g_system_locked) {
+		return false;
+	}
+	const bool s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
+	const bool s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
+
+	return ((g_system == SYSTEM_S1) && s1 && !s2) ||
+	       ((g_system == SYSTEM_S2) && !s1 && s2);
+}
