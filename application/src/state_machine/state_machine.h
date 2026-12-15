@@ -185,8 +185,10 @@ static inline bool sm24VLedOn(void)
 static inline bool sm230VLedOn(void)
 {
 	extern uint32_t acMeterGetVinRmsMv(void);
+	extern bool     acMeterAcPresent(void);
 
-	return acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
+	/* 市电消失时 RMS 可能保留上一次的值，必须同时要求 AC 存在 */
+	return acMeterAcPresent() && (acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV);
 }
 
 /* Use these in the per-state LED sets instead of the raw bits. */

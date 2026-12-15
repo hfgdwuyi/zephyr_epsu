@@ -727,7 +727,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_STANDBY:   /* T0 standby */
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on && s1Check24V("power-on")) {
+		} else if (onoff_on) {
 			s1_onoff_acted = true;                   /* this press already acted */
 			s1EnterState(SM_S1_RUN, din);            /* 24V OK -> power on */
 		}
@@ -770,7 +770,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on && s1Check24V("power-on")) {
+		} else if (onoff_on) {
 			/* 按键块在触发 onoff_on 时已把它置位，这里不能再要求
 			 * !onoff_acted，否则从 T4 永远无法再次开机。 */
 			s1EnterState(SM_S1_RUN, din);            /* press again -> T2 */

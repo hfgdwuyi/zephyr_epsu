@@ -652,7 +652,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_STANDBY:   /* T0 standby */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);
-		} else if (onoff_on && s2Check24V("power-on")) {
+		} else if (onoff_on) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_RUN, din);       /* 24V OK -> power on */
 		}
@@ -694,7 +694,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* mains lost -> T1 */
-		} else if (onoff_on && s2Check24V("power-on")) {
+		} else if (onoff_on) {
 			/* 按键块在触发 onoff_on 时已把它置位，这里不能再要求
 			 * !onoff_acted，否则从 T4 永远无法再次开机。 */
 			s2EnterState(SM_S2_RUN, din);            /* press again -> T2 */
