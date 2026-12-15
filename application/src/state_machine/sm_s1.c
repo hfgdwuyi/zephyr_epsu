@@ -292,7 +292,6 @@ static void s1OutputRun(uint32_t din)
 	const bool     rails_ready = smRailsReady();
 	uint64_t       relay       = S1_RUN_RELAY;
 
-	s1CheckAliveTimeout(din);
 	if (s1_alive_ispc_fault) {
 		relay &= ~(K9 | K11);          /* abnormal 01: IS_PC outlet off */
 	}
@@ -355,7 +354,8 @@ static void s1OutputUps(uint32_t din)
 		} else {
 			/* UPS 运行中：DC 输出保持（与 T2 相同），另加 K2（UPS DIS）。
 			 * DC 只有在 Alive 无效后才允许关闭。 */
-			relay = S1_RUN_RELAY | K2;
+			/* 市电恢复：只切换 K2(UPS DIS)/K3，不离开 T3、不重新初始化 */
+			relay = S1_RUN_RELAY | ((k_uptime_get() >= 0 && isMainsOk(din)) ? 0ULL : (uint64_t)K2);
 			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
 				led |= LED_TROLLEY_CONNECTED;
@@ -499,8 +499,8 @@ static void s1OutputShutdown(uint32_t din)
 	 * outputs are cut and the LED returns to 0.5 Hz. */
 	/* 用相位而不是实时 Alive 决定：负载切断（DC_OFF）后固定 0.5 Hz，
 	 * 之前用 !ispc && !apphost，Alive 抖动会让模式在 0.5/2 Hz 之间反复跳。 */
-	indicatorSetMode((s1_t4_phase == S1_T4_DC_OFF) ? INDICATOR_BLINK_0HZ5
-							    : INDICATOR_BLINK_2HZ);
+	/* 需求：关机后指示灯固定 2 Hz */
+	indicatorSetMode(INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */

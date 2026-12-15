@@ -230,7 +230,6 @@ static void s2OutputRunTrolley(uint32_t din)
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
 	/* Requirement item 8: a failed PC also gets its Site_ON driven low. */
-	s2CheckAliveTimeout(din);
 	if (!s2_alive_ispc_fault) {
 		drv |= DRV_IS_PC_SITE;
 	}
@@ -430,8 +429,8 @@ static void s2OutputShutdown(uint32_t din)
 	/* T4: 2 Hz while waiting for Alive, 0.5 Hz once they are low */
 	/* 用相位而不是实时 Alive 决定：负载切断（DC_OFF）后固定 0.5 Hz，
 	 * 之前用 !ispc && !apphost，Alive 抖动会让模式在 0.5/2 Hz 之间反复跳。 */
-	indicatorSetMode((s2_t4_phase == S2_T4_DC_OFF) ? INDICATOR_BLINK_0HZ5
-							    : INDICATOR_BLINK_2HZ);
+	/* 需求：关机后指示灯固定 2 Hz */
+	indicatorSetMode(INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
@@ -680,14 +679,7 @@ smS2State_t smS2Tick(uint32_t din)
 			s2EnterState(SM_S2_OFF_NO_MAINS, din);
 		}
 		/* 市电恢复 -> 回到 T2（本表"下一状态 T1 或 T2"）*/
-		else if (mains) {
-			const uint8_t k5s = s2_k5_state;
-			const int64_t k5m = s2_k5_ms;
-
-			s2EnterState(SM_S2_RUN, din);
-			s2_k5_state = k5s;
-			s2_k5_ms    = k5m;
-		}
+		/* 市电恢复：不跳回 T2，仅由下方继电器逻辑切换 K2/K3 */
 		break;
 
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
