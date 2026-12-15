@@ -702,6 +702,25 @@ smS2State_t smS2Tick(uint32_t din)
 			break;
 		}
 
+		/* 两路 Alive 都变低 -> 300 ms 后进入关机状态，关闭所有输出 */
+		{
+			static int64_t low_since;
+			const bool both_low = !isPcOn(din) && !isAppHostOn(din);
+
+			if (both_low) {
+				if (low_since == 0) {
+					low_since = now;
+				} else if ((now - low_since) >= (int64_t)SM_DC_OFF_DELAY_MS) {
+					printk("S2 T3: both Alive low +300 ms -> shutdown, all outputs off\n");
+					low_since = 0;
+					s2EnterState(SM_S2_OFF_NO_MAINS, din);
+					break;
+				}
+			} else {
+				low_since = 0;
+			}
+		}
+
 		/* "如果没有关机操作，等待 15min 自动关机" */
 		if ((now - s2_entry_ms) >= (int64_t)SM_UPS_AUTO_OFF_MS) {
 			printk("S2 T3: 15 min without a shutdown command -> all off\n");
