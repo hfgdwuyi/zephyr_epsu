@@ -568,7 +568,10 @@ static void s1EnterState(smS1State_t st, uint32_t din)
 
 	s1_t2_rep_valid = false;   /* new state: invalidate the T2 trolley report */
 	s1T4SetPhase(S1_T4_WAIT_ALIVE);
-	s1_t3_phase    = S1_T3_RUN;
+	/* 进入 T3(UPS) 立即开始关机子序列：
+	 *   Site_ON 拉低 -> Alive 变低则 300 ms 后断负载；
+	 *   Alive 一直有效则 120 s 强制关机。 */
+	s1_t3_phase    = (st == SM_S1_UPS) ? S1_T3_WAIT_ALIVE : S1_T3_RUN;
 	s1_t3_phase_ms = k_uptime_get();   /* T4 sub-sequence restart (harmless in other states) */
 	s1_t4_ispc_timedout    = false;
 	s1_t4_apphost_timedout = false;
