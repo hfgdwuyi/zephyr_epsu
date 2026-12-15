@@ -146,7 +146,7 @@ static bool s2Check24V(const char *stage)
  * the trolley signals follow the 2 s debounced trolley state. */
 static void s2OutputStandby(uint32_t din)
 {
-	uint64_t led = s2ModeLed() | LED_GRID_COND(din) | LED_PWR24V_COND | LED_CP24V_ON |
+	uint64_t led = s2ModeLed() | LED_PWR24V_COND | LED_CP24V_ON |
 		       LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
@@ -224,7 +224,7 @@ static void s2OutputRunTrolley(uint32_t din)
 		s2_t2_rep_trolley = trolley;
 		printk("S2 T2: trolley=%d\n", trolley);
 	}
-	uint64_t led = s2ModeLed() | LED_GRID_COND(din) | LED_SYS_ON | LED_PWR24V_COND |
+	uint64_t led = s2ModeLed() | LED_SYS_ON | LED_PWR24V_COND |
 		       LED_CP24V_ON | LED_PAC230V_COND;
 	/* md T2 (both sub-modes): MAINS_MCU/IS_PC + IS_PC/APP_HOST site drivers */
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
@@ -303,7 +303,7 @@ static void s2OutputRun(uint32_t din)
 static void s2OutputUps(uint32_t din)
 {
 	const bool trolley = isTrolleyConnectedDebounced();
-	uint64_t led = s2ModeLed() | LED_GRID_COND(din) | LED_SYS_ON | LED_PWR24V_COND |
+	uint64_t led = s2ModeLed() | LED_SYS_ON | LED_PWR24V_COND |
 		       LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv = 0;
 
@@ -377,7 +377,7 @@ static void s2OutputShutdown(uint32_t din)
 	const int64_t  now        = k_uptime_get();
 	const int64_t  t4_elapsed = now - s2_entry_ms;
 	uint64_t relay;
-	uint64_t led = LED_GRID_COND(din) | LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
+	uint64_t led = LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
 	switch (s2_t4_phase) {

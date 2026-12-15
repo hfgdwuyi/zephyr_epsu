@@ -168,7 +168,7 @@ static void s1OutputStandby(uint32_t din)
 	 * 计时从"进入 T0"开始，因此上电和硬件复位后各延时 10 s。 */
 	uint64_t relay = ((k_uptime_get() - s1_t0_since_ms) >= (int64_t)SM_T0_RELAY_DELAY_MS)
 			 ? S1_STANDBY_RELAY : 0ULL;         /* K3 | K10 */
-	uint64_t led   = LED_GRID_COND(din) | LED_S1_SYS_ON | LED_PWR24V_COND |
+	uint64_t led   = LED_S1_SYS_ON | LED_PWR24V_COND |
 			 LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
@@ -236,7 +236,7 @@ static void s1OutputRunTrolley(uint32_t din)
 		s1_t2_rep_trolley = trolley;
 		printk("S1 T2: trolley=%d\n", trolley);
 	}
-	uint64_t led = LED_GRID_COND(din) | LED_S1_SYS_ON | LED_SYS_ON | LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
+	uint64_t led = LED_S1_SYS_ON | LED_SYS_ON | LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 
 	/* Requirement item 8: a failed PC also gets its Site_ON driven low. */
@@ -442,7 +442,7 @@ static void s1OutputShutdown(uint32_t din)
 	const int64_t  now      = k_uptime_get();
 	const int64_t  t4_elapsed = now - s1_entry_ms;
 	uint64_t relay;
-	uint64_t led = LED_GRID_COND(din) | LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
+	uint64_t led = LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND;
 	uint64_t drv = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;  /* Site_ON low */
 
 	switch (s1_t4_phase) {
