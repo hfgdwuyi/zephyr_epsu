@@ -157,6 +157,22 @@ static bool s1Check24V(const char *stage)
  *   LEDs    GRID / S1_SYS_ON / PWR24 / CP24 / PAC230V (+ trolley)
  *   drivers MAINS_CONNECTED_MCU/IS_PC (+ trolley); the IS_PC/APP_HOST "site"
  *           drivers themselves are only enabled from T2/T3 on */
+/* UPS -> AC 返回态：K3 通、K2 断、PDC 保持、PAC(K4~K7) 关 */
+static void s1OutputUpsRet(uint32_t din)
+{
+	uint64_t led   = LED_PWR24V_COND | LED_CP24V_ON | LED_PAC230V_COND |
+			 LED_GRID_COND(din) | LED_S1_SYS_ON;
+	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
+	uint64_t relay = K3 | K10 | K8_1 | K9 | K11 | K12 | K13;
+
+	doutWrite(SM_RELAY_ALL, relay);
+	s1RelayLog("T5", relay);
+	doutWrite(SM_LED_ALL, led);
+	doutWrite(SM_DRV_ALL, drv);
+	indicatorSetMode(INDICATOR_BLINK_0HZ5);
+	(void)din;
+}
+
 static void s1OutputStandby(uint32_t din)
 {
 	const bool trolley = isTrolleyConnectedDebounced();
@@ -547,6 +563,7 @@ static void s1Output(smS1State_t st, uint32_t din)
 	case SM_S1_SHUTDOWN:     s1OutputShutdown(din);  break;
 	case SM_S1_RESET:        s1OutputReset();        break;
 	case SM_S1_SW_RESET:     s1OutputSwReset();     break;
+	case SM_S1_UPS_RET:      s1OutputUpsRet(din);    break;
 	default:                 						 break;
 	}
 }
@@ -622,6 +639,7 @@ static const char *s1StateName(smS1State_t st)
 	case SM_S1_SHUTDOWN:     return "SHUTDOWN (T4)";
 	case SM_S1_RESET:        return "RESET (hardware)";
 	case SM_S1_SW_RESET:     return "SW_RESET (software)";
+	case SM_S1_UPS_RET:      return "UPS_RETURN (T5)";
 	default:                 return "?";
 	}
 }
@@ -774,12 +792,7 @@ smS1State_t smS1Tick(uint32_t din)
 		if (isMainsOk(din)) {
 			/* 市电恢复：只把 K2 断掉、K3 使能；PDC(DC) 不能关，所以回 RUN
 			 * (T2) 而不是 T0，并保留 K4/K5 的序列状态。 */
-			const uint8_t k45s = s1_k45_state;
-			const int64_t k45m = s1_k45_ms;
-
-			s1EnterState(SM_S1_RUN, din);
-			s1_k45_state = k45s;
-			s1_k45_ms    = k45m;
+			s1EnterState(SM_S1_UPS_RET, din);
 			break;
 		}
 
@@ -798,6 +811,16 @@ smS1State_t smS1Tick(uint32_t din)
 		} else if (s1_t3_phase == S1_T3_DONE) {
 			printk("S1 T3: shutdown done -> all off (UPS input cut)\n");
 			s1EnterState(SM_S1_OFF_NO_MAINS, din);
+		}
+		break;
+
+	case SM_S1_UPS_RET:   /* T5: UPS 返回态 */
+		if (!mains) {
+			s1EnterState(SM_S1_UPS, din);
+		} else if (onoff_on) {
+			if (smCfgUnchanged(din)) {
+				s1EnterState(SM_S1_RUN, din);
+			}
 		}
 		break;
 

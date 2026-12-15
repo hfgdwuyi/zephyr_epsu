@@ -34,6 +34,7 @@ typedef enum {
 	SM_S1_SHUTDOWN,         /* normal shutdown (md T4)              */
 	SM_S1_RESET,            /* hardware reset                       */
 	SM_S1_SW_RESET,         /* software reset (all off, then T0/T1) */
+	SM_S1_UPS_RET,          /* S1: UPS -> AC 返回态：K3 通/K2 断/PDC 保持/PAC 关 */
 	SM_S1_STATE_COUNT
 } smS1State_t;
 
