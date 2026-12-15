@@ -398,7 +398,9 @@ void stateMachineTick(void)
 	 *   无市电 -> GRID 灯灭、UPS 灯亮
 	 * 之前额外要求 24V(PA6) > 2.2V，24V 轨为 0 时会被误判成"没市电"，
 	 * 导致 AC 模式下 UPS_IN 灯也亮。 */
-	const bool mains_ok = isMainsOk(din);
+	/* 用 AC 采样值（RMS）判断，而不是 ME_BOX 数字量：UPS 模式下 ME_BOX
+	 * 会在阈值附近抖，直接把灯闪成"爆闪"。RMS > 220 V 才算有市电。 */
+	const bool mains_ok = acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
 
 	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
 	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
