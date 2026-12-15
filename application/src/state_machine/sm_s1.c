@@ -742,7 +742,7 @@ smS1State_t smS1Tick(uint32_t din)
 	case SM_S1_RUN:   /* T2 running */
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);         /* mains lost -> T3 */
-		} else if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
+		} else if (onoff_off && !s1_onoff_acted) {
 			s1_onoff_acted = true;                   /* this press already acted */
 			s1EnterState(SM_S1_SHUTDOWN, din);       /* 24V OK -> shutdown */
 		}
@@ -755,7 +755,7 @@ smS1State_t smS1Tick(uint32_t din)
 		 * The WAIT_ALIVE / DC_WAIT / DONE phases are advanced in
 		 * s1OutputUps(); only DONE leaves this state. */
 		if (s1_t3_phase == S1_T3_RUN) {
-			if (onoff_off && !s1_onoff_acted && s1Check24V("power-off")) {
+			if (onoff_off && !s1_onoff_acted) {
 				s1_onoff_acted = true;
 				printk("S1 T3: shutdown command -> Site_ON low\n");
 				s1_t3_phase    = S1_T3_WAIT_ALIVE;

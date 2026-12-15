@@ -667,7 +667,7 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_RUN:   /* T2 running */
 		if (!mains) {
 			s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
-		} else if (onoff_off && !s2_onoff_acted && s2Check24V("power-off")) {
+		} else if (onoff_off && !s2_onoff_acted) {
 			s2_onoff_acted = true;              /* this press already acted */
 			s2EnterState(SM_S2_SHUTDOWN, din);  /* 24V OK -> shutdown */
 		}
