@@ -152,9 +152,12 @@ static void s2OutputStandby(uint32_t din)
 
 	/* TC-cable signals follow the (2 s debounced) trolley connection even in
 	 * standby, per the S2 logic test sheets T0 and PPT-section 22. */
+	/* S2 的三条黄色信号与开关机无关：K01、PAC2(K5)、AppHost_Site_ON */
 	if (isTrolleyConnectedDebounced()) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+		drv |= DRV_TROLLEY_EN | DRV_APP_HOST;
+		bspDoutSetBitmap(K5, true);
+	} else {
+		bspDoutSetBitmap(K5, false);
 	}
 
 	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
