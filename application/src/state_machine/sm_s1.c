@@ -769,6 +769,14 @@ smS1State_t smS1Tick(uint32_t din)
 		break;
 
 	case SM_S1_UPS:   /* T3 = UPS standby + shutdown sub-sequence (sequence.txt) */
+		/* 市电恢复：只关 K2、使能 K3，其余输出按待机(T0)状态；
+		 * 不重新等 10 s 充电延时。 */
+		if (isMainsOk(din)) {
+			s1EnterState(SM_S1_STANDBY, din);
+			s1_t0_since_ms = k_uptime_get() - (int64_t)SM_T0_RELAY_DELAY_MS;
+			break;
+		}
+
 		/* RUN phase: keep the PCs alive on UPS; a power-off command (or the
 		 * 15 min timeout handled in s1OutputUps) starts the shutdown
 		 * sub-sequence. Mains coming back does NOT change the state.
