@@ -367,7 +367,7 @@ enum {
  *  => K3/K10 在 T4 全程保持 ON（充电回路不能断）；
  *     只有 K8_1/K9/K11/K12/K13 等负载在 Alive 掉电 300 ms 后关断。 */
 #define S2_T4_KEEP      (K3 | K10)
-#define S2_T4_DC_RELAYS (K8_1 | K9 | K11 | K12 | K13)
+#define S2_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K11 | K12 | K13)
 
 static uint8_t s2_t4_phase;
 static int64_t s2_t4_phase_ms;
