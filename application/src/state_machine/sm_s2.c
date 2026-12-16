@@ -152,8 +152,7 @@ static void s2OutputStandby(uint32_t din)
 
 	/* TC 的 1/4/5 三条与开关机无关：关机过程中也要保持 */
 	if (isTrolleyConnectedDebounced()) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+				
 	}
 
 	/* TC-cable signals follow the (2 s debounced) trolley connection even in
@@ -161,8 +160,7 @@ static void s2OutputStandby(uint32_t din)
 	/* S2 与开关机无关的三条：1(K01)、4(V367 LED)、5(TRL_MU MCU/ISPC)。
 	 * 2(PAC2/K5) 和 3(AppHost_Site_ON) 只在开机状态输出。 */
 	if (isTrolleyConnectedDebounced()) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+				
 	}
 
 	/* "PDM 上电后延时 10 s：K3 ON（UPS Charge）；K10 ON（Charge）" */
@@ -246,9 +244,7 @@ static void s2OutputRunTrolley(uint32_t din)
 	}
 
 	if (trolley) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= (DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC);
-	}
+			}
 
 	doutWrite(SM_LED_ALL, led);
 	doutWrite(SM_DRV_ALL, drv);
@@ -315,8 +311,7 @@ static void s2OutputUps(uint32_t din)
 	uint64_t drv = 0;
 
 	if (trolley) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+				
 	}
 
 #if S2_UPS_STANDBY

@@ -195,8 +195,7 @@ static void s1OutputStandby(uint32_t din)
 	 * 待机也直接输出；2(PAC2/K5 是 S2)、3(AppHost_Site_ON 是 S2)、
 	 * 6(PAC1/PAC2) 只在开机状态输出。 */
 	if (trolley) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;
+				
 	}
 
 	doutWrite(SM_RELAY_ALL, relay);
@@ -265,12 +264,10 @@ static void s1OutputRunTrolley(uint32_t din)
 	/* sequence.txt 原表注：S1 没有 DRV_APP_HOST_SITE_ON 这个信号，不使能。 */
 
 	if (trolley) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= (DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC);   /* MCU 路不使能 */
+				   /* MCU 路不使能 */
 	}
 	else{
 		led &= ~LED_TROLLEY_CONNECTED;
-		drv &= ~(DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC);
 	}
 
 	doutWrite(SM_LED_ALL, led);
@@ -382,8 +379,7 @@ static void s1OutputUps(uint32_t din)
 				(isMainsOk(din) ? (uint64_t)K3 : (uint64_t)K2);
 			drv  |= DRV_IS_PC_SITE;   /* S1 无 APP_HOST_SITE_ON */
 			if (trolley) {
-				led |= LED_TROLLEY_CONNECTED;
-				drv |= DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC;   /* MCU 路不使能 */
+								   /* MCU 路不使能 */
 			}
 			doutWrite(SM_RELAY_ALL, relay);
 			s1RelayLog("T3", relay);
@@ -472,8 +468,7 @@ static void s1OutputShutdown(uint32_t din)
 
 	/* TC 的 1/4/5 三条与开关机无关：关机过程中也要保持 */
 	if (isTrolleyConnectedDebounced()) {
-		led |= LED_TROLLEY_CONNECTED;
-		drv |= DRV_TROLLEY_EN | DRV_TRL_MU_MCU | DRV_TRL_MU_IS_PC;
+				
 	}
 
 	switch (s1_t4_phase) {
