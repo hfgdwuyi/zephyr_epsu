@@ -789,6 +789,9 @@ smS2State_t smS2Tick(uint32_t din)
 
 		static int64_t t5_low_ms, t5_hi_ms;
 
+		/* 300ms 关 PDC / 120s 强制关，只对「关机来源」的 T5 生效；
+		 * 开机来源的 T5 由下面 Alive 有效 -> 回 RUN。 */
+		if (s2_t5_from_off) {
 		if (!isPcOn(din) && !isAppHostOn(din)) {
 			if (t5_low_ms == 0) {
 				t5_low_ms = now;
@@ -814,6 +817,7 @@ smS2State_t smS2Tick(uint32_t din)
 			}
 		} else {
 			t5_hi_ms = 0;
+		}
 		}
 
 		if (!mains) {
