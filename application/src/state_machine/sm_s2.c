@@ -159,7 +159,7 @@ static void s2OutputStandby(uint32_t din)
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T0", relay);
-	doutWrite(SM_LED_ALL, led);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_0HZ5);   /* T0 standby: 0.5 Hz */
@@ -173,7 +173,7 @@ static void s2OutputOffNoMains(void)
 {
 	doutWrite(SM_RELAY_ALL, 0);   /* all relays / efuse enables off */
 	s2RelayLog("T1", 0);
-	doutWrite(SM_LED_ALL, 0);
+	doutWriteKeep(SM_LED_ALL, 0, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* T1: 5 Hz */
 }
@@ -220,7 +220,7 @@ static void s2OutputRunTrolley(uint32_t din)
 	if (trolley) {
 			}
 
-	doutWrite(SM_LED_ALL, led);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 
@@ -299,7 +299,7 @@ static void s2OutputUps(uint32_t din)
 				   (isMainsOk(din) ? (uint64_t)K3 : (uint64_t)K2);
 	doutWriteKeep(SM_RELAY_ALL, ups_relay, K5);
 	s2RelayLog("T3", ups_relay);
-	doutWrite(SM_LED_ALL, led);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	bspDoutSetBitmap(K5, trolley);
@@ -312,7 +312,7 @@ static void s2OutputUps(uint32_t din)
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T3", relay);
-	doutWrite(SM_LED_ALL, led);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_2HZ);
@@ -405,7 +405,7 @@ static void s2OutputShutdown(uint32_t din)
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T4", relay);
-	doutWrite(SM_LED_ALL, led);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
@@ -422,7 +422,7 @@ static void s2OutputSwReset(void)
 {
 	doutWrite(SM_RELAY_ALL, 0);   /* all relays off */
 	s2RelayLog("SW_RESET", 0);
-	doutWrite(SM_LED_ALL, 0);
+	doutWriteKeep(SM_LED_ALL, 0, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* hardware reset: 5 Hz */
 }
@@ -431,7 +431,7 @@ static void s2OutputReset(void)
 {
 	doutWrite(SM_RELAY_ALL, 0);
 	s2RelayLog("RESET", 0);
-	doutWrite(SM_LED_ALL, 0);
+	doutWriteKeep(SM_LED_ALL, 0, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_OFF);
 }
