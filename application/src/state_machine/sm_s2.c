@@ -130,17 +130,6 @@ static uint64_t s2ModeLed(void)
 }
 
 /* 24V check: print the reading (scaled mV + raw ADC) and return pass/fail */
-static bool s2Check24V(const char *stage)
-{
-	const uint32_t mv = sensorGetPhys(SM_24V_AIN_CH);
-	const bool     ok = is24VOk();
-
-	printk("S2: %s 24V check %u mV (raw %u, threshold %u mV) -> %s\n",
-	       stage, mv, bspAinGetRawValue(SM_24V_AIN_CH), SM_24V_MIN_MV,
-	       ok ? "OK" : "FAIL");
-
-	return ok;
-}
 
 /* T0 standby (md T0): K3,K10 + S2_SYS(+SOLO) LEDs + the mains-detect drivers;
  * the trolley signals follow the 2 s debounced trolley state. */
@@ -203,22 +192,6 @@ static int64_t s2_k5_ms;
 static bool s2_alive_ispc_fault;
 static bool s2_alive_apphost_fault;
 
-static void s2CheckAliveTimeout(uint32_t din)
-{
-	if ((k_uptime_get() - s2_entry_ms) < (int64_t)SM_ALIVE_ON_MS) {
-		return;
-	}
-	if (!s2_alive_ispc_fault && !isPcOn(din)) {
-		s2_alive_ispc_fault = true;
-		printk("S2 T2: abnormal sequence 01 - no IS_PC Alive after 20 s, "
-		       "IS_PC outlet off, Site_ON low\n");
-	}
-	if (!s2_alive_apphost_fault && !isAppHostOn(din)) {
-		s2_alive_apphost_fault = true;
-		printk("S2 T2: abnormal sequence 05 - no APP_HOST Alive after 20 s, "
-		       "APP_HOST outlet off, Site_ON low\n");
-	}
-}
 
 static void s2OutputRunTrolley(uint32_t din)
 {

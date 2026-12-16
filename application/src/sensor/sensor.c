@@ -471,11 +471,6 @@ typedef struct {
 } sensorChanCfg_t;
 
 /* tempFromRaw returns int16_t; wrap so the generic converter is uniform. */
-static uint32_t tempFromRawU(uint32_t raw)
-{
-	return (uint32_t)tempFromRaw(raw);
-}
-
 /* 每路 NTC 的实测偏移不同：temp1 153 mV、temp2 104 mV（2026-12-15） */
 static uint32_t temp1FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 153U); }
 static uint32_t temp2FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 104U); }

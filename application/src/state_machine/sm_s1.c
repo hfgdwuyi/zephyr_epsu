@@ -139,17 +139,6 @@ static void s1RelayLog(const char *stage, uint64_t mask)
 /* ==================== Per-state output functions ==================== */
 
 /* 24V check: print the reading (scaled mV + raw ADC) and return pass/fail */
-static bool s1Check24V(const char *stage)
-{
-	const uint32_t mv = sensorGetPhys(SM_24V_AIN_CH);
-	const bool     ok = is24VOk();
-
-	printk("S1: %s 24V check %u mV (raw %u, threshold %u mV) -> %s\n",
-	       stage, mv, bspAinGetRawValue(SM_24V_AIN_CH), SM_24V_MIN_MV,
-	       ok ? "OK" : "FAIL");
-
-	return ok;
-}
 
 /* STANDBY (md T0; identically the "UPS mode, mains restored" result of md
  * section 7, because mains restore leads here):
@@ -225,22 +214,6 @@ static void s1OutputOffNoMains(void)
 static bool s1_alive_ispc_fault;
 static bool s1_alive_apphost_fault;
 
-static void s1CheckAliveTimeout(uint32_t din)
-{
-	if ((k_uptime_get() - s1_entry_ms) < (int64_t)SM_ALIVE_ON_MS) {
-		return;
-	}
-	if (!s1_alive_ispc_fault && !isPcOn(din)) {
-		s1_alive_ispc_fault = true;
-		printk("S1 T2: abnormal sequence 01 - no IS_PC Alive after 20 s, "
-		       "PDC3/PDC6 off, Site_ON low\n");
-	}
-	if (!s1_alive_apphost_fault && !isAppHostOn(din)) {
-		s1_alive_apphost_fault = true;
-		printk("S1 T2: abnormal sequence 05 - no APP_HOST Alive after 20 s, "
-		       "PDC4 off, Site_ON low\n");
-	}
-}
 
 /* T2 outputs (LEDs + drivers): fixed part plus the trolley-conditional part
  * (md T2 note). Called every tick to keep following the trolley. */
