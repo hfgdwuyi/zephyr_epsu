@@ -703,6 +703,24 @@ smS2State_t smS2Tick(uint32_t din)
 			}
 		}
 
+		/* Alive 一直有效：120 s 后强制关 PDC（与 S1 的 T5 逻辑一致） */
+		{
+			static int64_t t3_hi_ms;
+
+			if (isPcOn(din) || isAppHostOn(din)) {
+				if (t3_hi_ms == 0) {
+					t3_hi_ms = now;
+				} else if ((now - t3_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+					printk("S2 T3: Alive still valid after 120 s -> force off\n");
+					t3_hi_ms = 0;
+					s2EnterState(SM_S2_OFF_NO_MAINS, din);
+					break;
+				}
+			} else {
+				t3_hi_ms = 0;
+			}
+		}
+
 		/* "如果没有关机操作，等待 15min 自动关机" */
 		if ((now - s2_entry_ms) >= (int64_t)SM_UPS_AUTO_OFF_MS) {
 			printk("S2 T3: 15 min without a shutdown command -> all off\n");
