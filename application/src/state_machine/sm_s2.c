@@ -818,7 +818,10 @@ smS2State_t smS2Tick(uint32_t din)
 			s2_k5_state = k5s;
 			s2_k5_ms    = k5m;
 		} else if (onoff_on) {
-			printk("S2 T5: came from shutdown, power-on ignored\n");
+			/* 关机态进来的 T5：按键仍应能开机 */
+			s2_keep_k5 = false;
+			s2_k5_state = 0U;
+			s2EnterState(SM_S2_RUN, din);
 		}
 		break;
 	}
@@ -828,8 +831,9 @@ smS2State_t smS2Tick(uint32_t din)
 			/* T4 关机中掉市电：切到 UPS(T3) 继续等 Alive，
 			 * Alive 一直有效 -> 120 s 强制；变低 -> 300 ms 关机 */
 			s2_t5_from_off = true;   /* 来源=关机态 */
-			s2_keep_k5 = true;
-		s2EnterState(SM_S2_UPS, din);
+			s2_keep_k5 = false;      /* 关机进 UPS：不保留 K5，保持关闭 */
+			s2_k5_state = 0U;
+			s2EnterState(SM_S2_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
 				printk("S2: config changed since power-up -> power-on refused, hold 5 s to reset\n");
