@@ -370,6 +370,10 @@ enum {
 static uint8_t s2_t4_phase;
 /* T5 进来的来源：true = 从关机(T4)而来，false = 从开机(T2/T3)而来 */
 static bool    s2_t5_from_off;
+/* T3/T5 的 Alive 计时（进入 T3 时清零，避免跨次累计） */
+static int64_t  s2_t3_hi_ms;
+static int64_t  s2_t5_low_ms;
+static int64_t  s2_t5_hi_ms;
 /* true: 进入新状态时保留 K5 序列状态（UPS/UPS_RET 切换用） */
 static bool    s2_keep_k5;
 static int64_t s2_t4_phase_ms;
@@ -495,6 +499,13 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 
 	printk("S2: -> %s\n", s2StateName(st));
 
+	if (st == SM_S2_UPS) {
+		s2_t3_hi_ms = 0;          /* 每次进 UPS 重新计 120 s ✓ */
+	}
+	if (st == SM_S2_UPS_RET) {
+		s2_t5_low_ms = 0;
+		s2_t5_hi_ms  = 0;
+	}
 	if (!s2_keep_k5 || st == SM_S2_SHUTDOWN) {
 		s2_k5_state = 0U;  /* restart the PAC2 stagger；关机时也清 */
 	}
@@ -753,19 +764,18 @@ smS2State_t smS2Tick(uint32_t din)
 
 		/* Alive 一直有效：120 s 后强制关 PDC（与 S1 的 T5 逻辑一致） */
 		{
-			static int64_t t3_hi_ms;
-
+	
 			if (isPcOn(din) || isAppHostOn(din)) {
-				if (t3_hi_ms == 0) {
-					t3_hi_ms = now;
-				} else if ((now - t3_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+				if (s2_t3_hi_ms == 0) {
+					s2_t3_hi_ms = now;
+				} else if ((now - s2_t3_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
 					printk("S2 T3: Alive still valid after 120 s -> force off\n");
-					t3_hi_ms = 0;
+					s2_t3_hi_ms = 0;
 					s2EnterState(SM_S2_OFF_NO_MAINS, din);
 					break;
 				}
 			} else {
-				t3_hi_ms = 0;
+				s2_t3_hi_ms = 0;
 			}
 		}
 
@@ -787,36 +797,35 @@ smS2State_t smS2Tick(uint32_t din)
 			       (int)s2_t5_from_off, (unsigned)s2_k5_state);
 		}
 
-		static int64_t t5_low_ms, t5_hi_ms;
 
 		/* 300ms 关 PDC / 120s 强制关，只对「关机来源」的 T5 生效；
 		 * 开机来源的 T5 由下面 Alive 有效 -> 回 RUN。 */
 		if (s2_t5_from_off) {
 		if (!isPcOn(din) && !isAppHostOn(din)) {
-			if (t5_low_ms == 0) {
-				t5_low_ms = now;
-			} else if ((now - t5_low_ms) >= (int64_t)SM_DC_OFF_DELAY_MS) {
+			if (s2_t5_low_ms == 0) {
+				s2_t5_low_ms = now;
+			} else if ((now - s2_t5_low_ms) >= (int64_t)SM_DC_OFF_DELAY_MS) {
 				printk("S2 T5: both Alive invalid +300 ms -> PDC off\n");
-				t5_low_ms = 0;
+				s2_t5_low_ms = 0;
 				s2EnterState(SM_S2_STANDBY, din);
 				logged = false;
 				break;
 			}
 		} else {
-			t5_low_ms = 0;
+			s2_t5_low_ms = 0;
 		}
 
 		if (isPcOn(din) || isAppHostOn(din)) {
-			if (t5_hi_ms == 0) {
-				t5_hi_ms = now;
-			} else if ((now - t5_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+			if (s2_t5_hi_ms == 0) {
+				s2_t5_hi_ms = now;
+			} else if ((now - s2_t5_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
 				printk("S2 T5: Alive still valid after 120 s -> force PDC off\n");
-				t5_hi_ms = 0;
+				s2_t5_hi_ms = 0;
 				s2EnterState(SM_S2_STANDBY, din);
 				break;
 			}
 		} else {
-			t5_hi_ms = 0;
+			s2_t5_hi_ms = 0;
 		}
 		}
 
