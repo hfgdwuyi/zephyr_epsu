@@ -822,7 +822,8 @@ smS1State_t smS1Tick(uint32_t din)
 
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
-			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
+			/* T4 关机中掉市电 -> UPS(T3)：沿用 Alive 120s / 300ms 逻辑 */
+			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
 				printk("S1: config changed since power-up -> power-on refused, hold 5 s to reset\n");
