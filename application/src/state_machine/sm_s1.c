@@ -252,7 +252,7 @@ static void s1OutputRunTrolley(uint32_t din)
 	/* K4/K5 follow trolley (K4 first, K5 10 ms later; open immediately on loss).
 	 * They are not part of S1_RUN_RELAY and are driven here. */
 	if (!trolley) {
-		bspDoutSetBitmap(K4 | K5, false);   /* not connected -> open K4/K5 */
+		smPendSet(K4 | K5, false);   /* not connected -> open K4/K5 */
 		s1_k45_state = 0U;
 		return;
 	}
@@ -267,7 +267,7 @@ static void s1OutputRunTrolley(uint32_t din)
 		       (unsigned)S1_K45_STEP_MS);
 	} else if (s1_k45_state == 1U &&
 		   (k_uptime_get() - s1_k45_ms) >= S1_K45_STEP_MS) {
-		bspDoutSetBitmap(K4 | K5, true);
+		smPendSet(K4 | K5, true);
 		s1_k45_state = 2U;
 		printk("S1 T2: PAC1(K4)+PAC2(K5) ON (+%lld ms)\n",
 		       k_uptime_get() - s1_k45_ms);
@@ -873,7 +873,7 @@ smS1State_t smS1Tick(uint32_t din)
 
 	/* Global indicators: PD9 = S1 system (always on in S1).
 	 * The trolley LED (PD6) is driven per-state (only in T2/T3 now). */
-	bspDoutSetBitmap(BIT64(DOUT_LED_S1_SYS_ON), true);
+	smPendSet(BIT64(DOUT_LED_S1_SYS_ON), true);
 
 	s1_prev_din = din;
 	s1OutLog(s1_state);

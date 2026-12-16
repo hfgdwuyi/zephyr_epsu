@@ -239,6 +239,19 @@ static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
 	}
 }
 
+/* 直接设置某几位（进入待提交缓冲，与统一提交保持一致） */
+static inline void smPendSet(uint64_t bits, bool on)
+{
+	uint64_t *p = (bits & SM_RELAY_ALL) ? &sm_pend_relay :
+		      (bits & SM_LED_ALL)   ? &sm_pend_led   : &sm_pend_drv;
+
+	if (on) {
+		*p |= bits;
+	} else {
+		*p &= ~bits;
+	}
+}
+
 static inline void doutWrite(uint64_t grp, uint64_t set)
 {
 	doutWriteKeep(grp, set, 0ULL);

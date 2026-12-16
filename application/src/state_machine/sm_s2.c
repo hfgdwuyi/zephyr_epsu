@@ -243,17 +243,17 @@ static void s2OutputRunTrolley(uint32_t din)
 
 	/* Requirement item 8: cut the outlet of a PC that never answered. */
 	if (s2_alive_ispc_fault) {
-		bspDoutSetBitmap(K9 | K11, false);
+		smPendSet(K9 | K11, false);
 	}
 	if (s2_alive_apphost_fault) {
-		bspDoutSetBitmap(K5, false);
+		smPendSet(K5, false);
 	}
 
 	/* Trolley relay K5 = PAC2 (Trolley_PWR): requirement item 7 asks for a
 	 * 2 s delayed power-up to stagger the inrush. Called every 1 ms, so the
 	 * sequence is driven here; an open (trolley lost) is immediate. */
 	if (!trolley) {
-		bspDoutSetBitmap(K5, false);
+		smPendSet(K5, false);
 		s2_k5_state = 0U;
 	} else if (s2_k5_state == 0U) {
 		s2_k5_state = 1U;               /* confirmed -> start the delay window */
@@ -262,7 +262,7 @@ static void s2OutputRunTrolley(uint32_t din)
 	} else if (s2_k5_state == 1U &&
 		   (k_uptime_get() - s2_k5_ms) >= S2_K5_STEP_MS) {
 		/* +2 s -> close PAC2, unless the APP_HOST never answered */
-		bspDoutSetBitmap(K5, !s2_alive_apphost_fault);
+		smPendSet(K5, !s2_alive_apphost_fault);
 		s2_k5_state = 2U;
 		printk("S2 T2: PAC2(K5) ON (+%lld ms, apphost_fault=%d)\n",
 		       k_uptime_get() - s2_k5_ms, (int)s2_alive_apphost_fault);
@@ -319,7 +319,7 @@ static void s2OutputUps(uint32_t din)
 	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
 	doutWriteKeep(SM_DRV_ALL, drv,
 			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
-	bspDoutSetBitmap(K5, trolley);
+	smPendSet(K5, trolley);
 	indicatorSetMode(INDICATOR_ON);
 #else
 	/* Variant B - requirement row 14 (shutdown mode):
@@ -813,8 +813,8 @@ smS2State_t smS2Tick(uint32_t din)
 
 	/* Global indicators: PD10 = S2 system; PD5 = solo.
 	 * The trolley LED (PD6) is driven per-state (only in T2/T3 now). */
-	bspDoutSetBitmap(BIT64(DOUT_LED_S2_SYS_ON), true);
-	bspDoutSetBitmap(BIT64(DOUT_LED_S2_SOLO_SYS), s2_solo);
+	smPendSet(BIT64(DOUT_LED_S2_SYS_ON), true);
+	smPendSet(BIT64(DOUT_LED_S2_SOLO_SYS), s2_solo);
 
 	s2_prev_din = din;
 	s2OutLog(s2_state);
