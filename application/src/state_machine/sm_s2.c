@@ -780,6 +780,13 @@ smS2State_t smS2Tick(uint32_t din)
 
 	case SM_S2_UPS_RET:   /* T5: UPS 返回态 */
 	{
+		static bool logged;
+		if (!logged) {
+			logged = true;
+			printk("S2 T5: from_off=%d k5_state=%u\n",
+			       (int)s2_t5_from_off, (unsigned)s2_k5_state);
+		}
+
 		static int64_t t5_low_ms, t5_hi_ms;
 
 		if (!isPcOn(din) && !isAppHostOn(din)) {
@@ -789,6 +796,7 @@ smS2State_t smS2Tick(uint32_t din)
 				printk("S2 T5: both Alive invalid +300 ms -> PDC off\n");
 				t5_low_ms = 0;
 				s2EnterState(SM_S2_STANDBY, din);
+				logged = false;
 				break;
 			}
 		} else {
