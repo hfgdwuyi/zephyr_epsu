@@ -503,8 +503,9 @@ static void s1OutputShutdown(uint32_t din)
 	 * outputs are cut and the LED returns to 0.5 Hz. */
 	/* 用相位而不是实时 Alive 决定：负载切断（DC_OFF）后固定 0.5 Hz，
 	 * 之前用 !ispc && !apphost，Alive 抖动会让模式在 0.5/2 Hz 之间反复跳。 */
-	/* 需求：关机后指示灯固定 2 Hz */
-	indicatorSetMode(INDICATOR_BLINK_2HZ);
+	/* 关机后指示灯 2 Hz 持续 20 s，之后转为 0.5 Hz */
+	indicatorSetMode((t4_elapsed >= (int64_t)S1_POWERON_BLINK_MS)
+			 ? INDICATOR_BLINK_0HZ5 : INDICATOR_BLINK_2HZ);
 }
 
 /* Software reset: turn everything off (all relays, LEDs, drivers) */
