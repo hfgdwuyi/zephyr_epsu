@@ -46,7 +46,7 @@ static void s2T4SetPhase(uint8_t ph);
  *   classic : K3,K4,K7,K8_1,K8_2,K9,K10,K11,K12,K13 (no K6) */
 #define S2_RUN_RELAY_SOLO       (K3 | K4 | K6 | K7 | \
 				 K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
-#define S2_RUN_RELAY_CHASSIS    (K3 | K7 | \
+#define S2_RUN_RELAY_CHASSIS    (K3 | K4 | K7 | \
 				 K8_1 | K8_2 | K9 | K10 | K11 | K12 | K13)
 /* UPS mode (md T3: mains lost after power-on), base set; same for solo and
  * classic, and K5 follows the trolley */
