@@ -222,18 +222,26 @@ static inline bool is24VOk(void)
  *   doutWrite(SM_RELAY_ALL, ...) / doutWrite(SM_LED_ALL, ...) / doutWrite(SM_DRV_ALL, ...)
  * NOTE: panel LEDs are active-low in hardware (GPIO_ACTIVE_LOW in the overlay);
  * this layer uses logical levels (1 = lit), the polarity is applied by gpio_pin_set_dt. */
-static inline void doutWrite(uint64_t grp, uint64_t set)
-{
-	bspDoutSetBitmap(set, true);
-	bspDoutSetBitmap(grp & ~set, false);
-}
+/* 每 tick 只组装一次、只提交一次 ... */
+extern uint64_t sm_pend_relay, sm_pend_led, sm_pend_drv;
 
-/* Same as above but bits in 'keep' stay untouched (for relays such as K4/K5
- * that are driven separately). */
 static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
 {
-	bspDoutSetBitmap(set, true);
-	bspDoutSetBitmap(grp & ~set & ~keep, false);
+	uint64_t *p = (grp == SM_RELAY_ALL) ? &sm_pend_relay :
+		      (grp == SM_LED_ALL)   ? &sm_pend_led   :
+		      (grp == SM_DRV_ALL)   ? &sm_pend_drv   : NULL;
+
+	if (p != NULL) {
+		*p = (*p & keep) | (set & grp);
+	} else {
+		bspDoutSetBitmap(set, true);
+		bspDoutSetBitmap(grp & ~set & ~keep, false);
+	}
+}
+
+static inline void doutWrite(uint64_t grp, uint64_t set)
+{
+	doutWriteKeep(grp, set, 0ULL);
 }
 
 /* To change individual bits, use the BSP bitmap API directly, e.g.:

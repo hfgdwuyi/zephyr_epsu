@@ -162,6 +162,8 @@ static bool g_cfg_mismatch;
 
 bool smT0DelayDone;
 
+uint64_t sm_pend_relay, sm_pend_led, sm_pend_drv;
+
 
 /* ---- Digital input change log ----
  * 打印所有输入信号的边沿（含变高与变低），例如 Alive 掉下去也会打印。
@@ -248,6 +250,10 @@ void stateMachineInit(void)
 
 void stateMachineTick(void)
 {
+	sm_pend_relay = 0U;
+	sm_pend_led   = 0U;
+	sm_pend_drv   = 0U;
+
 	const uint32_t din = bspDinGetBitmap();   /* one input snapshot per tick */
 
 	/* 指示灯模式变化单独打印一行（例如开机 20 s 后 2Hz -> 长亮） */
@@ -418,8 +424,8 @@ void stateMachineTick(void)
 	 * 否则两个写入者会打架导致爆闪。 */
 	const bool mains_ok = isMainsOk(din);
 
-	bspDoutSetBitmap(BIT64(DOUT_LED_GRID_PWR_IN), mains_ok);   /* PD2 mains */
-	bspDoutSetBitmap(BIT64(DOUT_LED_UPS_IN), !mains_ok);       /* PD3 UPS  */
+	sm_pend_led = (sm_pend_led & ~LED_GRID_PWR_IN) | (mains_ok ? LED_GRID_PWR_IN : 0ULL);
+	sm_pend_led = (sm_pend_led & ~LED_UPS_IN) | ((!mains_ok) ? LED_UPS_IN : 0ULL);
 
 	/* 软件复位（按键 5 s）与硬件复位都必须让配置重新检测，
 	 * 否则复位后 g_system 仍是旧值，开机时 smCfgUnchanged() 永远为 false。 */
@@ -453,10 +459,10 @@ void stateMachineTick(void)
 	{
 		const bool trl = isTrolleyConnectedDebounced();
 
-		bspDoutSetBitmap(LED_TROLLEY_CONNECTED, trl);
-		bspDoutSetBitmap(DRV_TROLLEY_EN,        trl);
-		bspDoutSetBitmap(DRV_TRL_MU_IS_PC,      trl);
-		bspDoutSetBitmap(DRV_TRL_MU_MCU, (g_system == SYSTEM_S2) ? trl : false);
+		sm_pend_led = (sm_pend_led & ~LED_TROLLEY_CONNECTED) | (trl ? LED_TROLLEY_CONNECTED : 0ULL);
+		sm_pend_drv = (sm_pend_drv & ~DRV_TROLLEY_EN) | (trl ? DRV_TROLLEY_EN : 0ULL);
+		sm_pend_drv = (sm_pend_drv & ~DRV_TRL_MU_IS_PC) | (trl ? DRV_TRL_MU_IS_PC : 0ULL);
+		sm_pend_drv = (sm_pend_drv & ~DRV_TRL_MU_MCU) | (((g_system == SYSTEM_S2) && trl) ? DRV_TRL_MU_MCU : 0ULL);
 	}
 
 	/* ---- IS_PC / APP_HOST indicators (PD7/PD12, global) ----
@@ -467,8 +473,8 @@ void stateMachineTick(void)
 				  (state == (int)SM_S1_UPS) ||
 				  (state == (int)SM_S1_SHUTDOWN);
 
-	bspDoutSetBitmap(LED_IS_PC_ON,    pc_leds_live && isPcOn(din));      /* PD7  */
-	bspDoutSetBitmap(LED_APP_HOST_ON, pc_leds_live && isAppHostOn(din)); /* PD12 */
+	sm_pend_led = (sm_pend_led & ~LED_IS_PC_ON) | ((pc_leds_live && isPcOn(din)) ? LED_IS_PC_ON : 0ULL);
+	sm_pend_led = (sm_pend_led & ~LED_APP_HOST_ON) | ((pc_leds_live && isAppHostOn(din)) ? LED_APP_HOST_ON : 0ULL);
 
 	/* ---- Shutdown (T4) re-arms the DIP decision ----
 	 * A DIP change while the unit is powered on must not switch the system;
@@ -509,6 +515,11 @@ void stateMachineTick(void)
 		}
 	}
 	g_prev_state = state;
+	/* 统一提交：一个 tick 只写一次，三组一起刷到 GPIO */
+	bspDoutWriteGroup(SM_RELAY_ALL, sm_pend_relay);
+	bspDoutWriteGroup(SM_LED_ALL,   sm_pend_led);
+	bspDoutWriteGroup(SM_DRV_ALL,   sm_pend_drv);
+
 }
 
 /*! true if the live DIP still matches the latched system mode */

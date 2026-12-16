@@ -226,6 +226,17 @@ uint64_t bspDoutGetBitmap(void)
  * bspDoutGetBitmap(): a bit-by-bit read could tear across the commit and
  * glitch a group transition. A torn cross-word read only defers the group
  * transition by one 1ms commit, harmless for relay/LED loads. */
+void bspDoutWriteGroup(uint64_t grp, uint64_t val)
+{
+	const uint64_t cur = ((uint64_t)(uint32_t)atomic_get(&dout_state[1]) << 32) |
+			     (uint32_t)atomic_get(&dout_state[0]);
+	const uint64_t nw  = (cur & ~grp) | (val & grp);
+
+	atomic_set(&dout_state[0], (atomic_val_t)(uint32_t)nw);
+	atomic_set(&dout_state[1], (atomic_val_t)(uint32_t)(nw >> 32));
+	bspDoutUpdate();
+}
+
 void bspDoutUpdate(void)
 {
 	atomic_val_t lo = atomic_get(&dout_state[0]);
