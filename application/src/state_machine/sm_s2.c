@@ -493,8 +493,8 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 
 	printk("S2: -> %s\n", s2StateName(st));
 
-	if (!s2_keep_k5) {
-		s2_k5_state = 0U;  /* restart the PAC2 stagger */
+	if (!s2_keep_k5 || st == SM_S2_SHUTDOWN) {
+		s2_k5_state = 0U;  /* restart the PAC2 stagger；关机时也清 */
 	}
 	s2_keep_k5 = false;
 	/* T4 相位必须在进入新状态时复位，否则上一次关机停在 DC_OFF，
@@ -617,6 +617,7 @@ smS2State_t smS2Tick(uint32_t din)
 		if (!s2_onoff_acted && held >= (int64_t)S2_ONOFF_ON_MS &&
 		    (s2_state == SM_S2_STANDBY ||
 		     s2_state == SM_S2_SHUTDOWN ||
+		     s2_state == SM_S2_UPS_RET ||
 		     s2_state == SM_S2_OFF_NO_MAINS)) {
 			onoff_on       = true;
 			s2_onoff_acted = true;
