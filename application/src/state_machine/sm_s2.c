@@ -134,6 +134,9 @@ static uint64_t s2ModeLed(void)
 /* T0 standby (md T0): K3,K10 + S2_SYS(+SOLO) LEDs + the mains-detect drivers;
  * the trolley signals follow the 2 s debounced trolley state. */
 /* UPS -> AC 返回态：K3 通、K2 断、PDC 保持、PAC(K4~K7) 关 */
+static uint8_t s2_k5_state;   /* 0 = open, 1 = waiting, 2 = closed */
+static int64_t s2_k5_ms;
+
 static void s2OutputUpsRet(uint32_t din)
 {
 	uint64_t led   = s2ModeLed() | LED_PWR24V_COND | LED_CP24V_ON |
@@ -141,8 +144,9 @@ static void s2OutputUpsRet(uint32_t din)
 	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 	uint64_t relay = K3 | K10 | K8_1 | K8_2 | K9 | K11 | K12 | K13;
 
-	/* 小车连接时 K5(PAC2) 保持使能，不在 T5 掉一次再开 */
-	if (isTrolleyConnectedDebounced()) {
+	/* 只在 K5 原本已经使能（序列状态 2）时保持，否则不开。
+	 * 关机后（K5 已关）从 UPS 切回 AC 不能把 K5 再打开。 */
+	if (isTrolleyConnectedDebounced() && s2_k5_state == 2U) {
 		relay |= K5;
 	}
 
@@ -205,8 +209,6 @@ static void s2OutputOffNoMains(void)
  * confirmed connected, to stagger the inrush (requirement item 7). */
 #define S2_K5_STEP_MS SM_PAC_STAGGER_MS
 
-static uint8_t s2_k5_state;   /* 0 = open, 1 = waiting, 2 = closed */
-static int64_t s2_k5_ms;
 
 /* Requirement item 8: after power-on, if a PC does not return its Alive signal
  * within SM_ALIVE_ON_MS (20 s), cut that PC's outlet and drive its Site_ON low
