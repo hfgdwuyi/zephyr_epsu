@@ -677,7 +677,8 @@ smS1State_t smS1Tick(uint32_t din)
 		if (!s1_onoff_acted && held >= (int64_t)S1_ONOFF_ON_MS &&
 		    (s1_state == SM_S1_STANDBY ||
 		     s1_state == SM_S1_SHUTDOWN ||
-		     s1_state == SM_S1_OFF_NO_MAINS)) {
+		     s1_state == SM_S1_OFF_NO_MAINS ||
+		     s1_state == SM_S1_UPS_RET)) {
 			onoff_on          = true;
 			s1_onoff_acted = true;
 		}
@@ -815,6 +816,22 @@ smS1State_t smS1Tick(uint32_t din)
 				}
 			} else {
 				t5_low_ms = 0;
+			}
+
+			/* Alive 一直有效：120 s 后强制关闭 PDC */
+			static int64_t t5_hi_ms;
+
+			if (isPcOn(din) || isAppHostOn(din)) {
+				if (t5_hi_ms == 0) {
+					t5_hi_ms = now;
+				} else if ((now - t5_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+					printk("S1 T5: Alive still valid after 120 s -> force PDC off\n");
+					t5_hi_ms = 0;
+					s1EnterState(SM_S1_STANDBY, din);
+					break;
+				}
+			} else {
+				t5_hi_ms = 0;
 			}
 		}
 		if (!mains) {
