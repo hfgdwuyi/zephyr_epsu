@@ -781,8 +781,9 @@ smS2State_t smS2Tick(uint32_t din)
 
 		if (!mains) {
 			s2EnterState(SM_S2_UPS, din);
-		} else if (onoff_on) {
-			printk("S2 T5: PAC must stay off, power-on ignored\n");
+		} else if (onoff_on || isPcOn(din) || isAppHostOn(din)) {
+			/* Alive 有效（或按键开机）-> 回到开机状态 T2 */
+			s2EnterState(SM_S2_RUN, din);
 		}
 		break;
 	}
