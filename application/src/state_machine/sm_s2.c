@@ -366,6 +366,8 @@ enum {
 #define S2_T4_DC_RELAYS (K8_1 | K8_2 | K9 | K11 | K12 | K13)
 
 static uint8_t s2_t4_phase;
+/* T5 进来的来源：true = 从关机(T4)而来，false = 从开机(T2/T3)而来 */
+static bool    s2_t5_from_off;
 static int64_t s2_t4_phase_ms;
 static bool    s2_t4_ispc_timedout;
 static bool    s2_t4_apphost_timedout;
@@ -693,6 +695,7 @@ smS2State_t smS2Tick(uint32_t din)
 
 	case SM_S2_RUN:   /* T2 running */
 		if (!mains) {
+			s2_t5_from_off = false;
 			s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
 		} else if (onoff_off && !s2_onoff_acted && !smCfgUnchanged(din)) {
 			printk("S2: config changed -> power-off ignored, hold 5 s to reset\n");
@@ -795,15 +798,18 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 
 		if (!mains) {
+			s2_t5_from_off = true;
 			s2EnterState(SM_S2_UPS, din);
-		} else if (onoff_on || isPcOn(din) || isAppHostOn(din)) {
-			/* Alive 有效（或按键开机）-> 回到开机状态 T2（保留 K5 序列状态） */
+		} else if (!s2_t5_from_off && (onoff_on || isPcOn(din) || isAppHostOn(din))) {
+			/* 只有「开机态进来的 T5」才允许回到开机状态 T2 */
 			const uint8_t k5s = s2_k5_state;
 			const int64_t k5m = s2_k5_ms;
 
 			s2EnterState(SM_S2_RUN, din);
 			s2_k5_state = k5s;
 			s2_k5_ms    = k5m;
+		} else if (onoff_on) {
+			printk("S2 T5: came from shutdown, power-on ignored\n");
 		}
 		break;
 	}

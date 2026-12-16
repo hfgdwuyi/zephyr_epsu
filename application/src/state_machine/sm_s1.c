@@ -424,6 +424,8 @@ enum {
 #define S1_T4_DC_RELAYS (K8_1 | K9 | K11 | K12 | K13)
 
 static uint8_t s1_t4_phase;
+/* T5 进来的来源：true = 从关机(T4)而来，false = 从开机(T2/T3)而来 */
+static bool    s1_t5_from_off;
 static int64_t s1_t4_phase_ms;
 static bool    s1_t4_ispc_timedout;
 static bool    s1_t4_apphost_timedout;
@@ -767,6 +769,7 @@ smS1State_t smS1Tick(uint32_t din)
 
 	case SM_S1_RUN:   /* T2 running */
 		if (!mains) {
+			s1_t5_from_off = false;
 			s1EnterState(SM_S1_UPS, din);         /* mains lost -> T3 */
 		} else if (onoff_off && !s1_onoff_acted && !smCfgUnchanged(din)) {
 			printk("S1: config changed -> power-off ignored, hold 5 s to reset\n");
@@ -840,16 +843,19 @@ smS1State_t smS1Tick(uint32_t din)
 		}
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);
+		} else if (!s1_t5_from_off && (isPcOn(din) || isAppHostOn(din) || onoff_on)) {
+			/* 开机态进来的 T5：Alive 有效（或按键）→ 回到开机状态 T2 */
+			s1EnterState(SM_S1_RUN, din);
 		} else if (onoff_on) {
-			/* T5 下不允许直接开机：进 T2 会把 PAC(K4~K7) 使能，
-			 * 而 UPS 返回态要求 PAC 保持关闭，只有 PDC 跟随 Alive。 */
-			printk("S1 T5: PAC must stay off, power-on ignored (Alive to off PDC)\n");
+			/* 关机态进来的 T5：不允许回到开机 */
+			printk("S1 T5: came from shutdown, power-on ignored\n");
 		}
 		break;
 
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
 			/* T4 关机中掉市电 -> UPS(T3)：沿用 Alive 120s / 300ms 逻辑 */
+			s1_t5_from_off = true;
 			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
