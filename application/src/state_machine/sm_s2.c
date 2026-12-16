@@ -160,7 +160,8 @@ static void s2OutputStandby(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T0", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_0HZ5);   /* T0 standby: 0.5 Hz */
 
 	(void)din;
@@ -220,7 +221,8 @@ static void s2OutputRunTrolley(uint32_t din)
 			}
 
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 
 	/* Requirement item 8: cut the outlet of a PC that never answered. */
 	if (s2_alive_ispc_fault) {
@@ -298,7 +300,8 @@ static void s2OutputUps(uint32_t din)
 	doutWriteKeep(SM_RELAY_ALL, ups_relay, K5);
 	s2RelayLog("T3", ups_relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	bspDoutSetBitmap(K5, trolley);
 	indicatorSetMode(INDICATOR_ON);
 #else
@@ -310,7 +313,8 @@ static void s2OutputUps(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T3", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_2HZ);
 #endif
 
@@ -402,7 +406,8 @@ static void s2OutputShutdown(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T4", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
 	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
 	/* T4: 2 Hz while waiting for Alive, 0.5 Hz once they are low */

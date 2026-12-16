@@ -157,7 +157,8 @@ static void s1OutputUpsRet(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s1RelayLog("T5", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_0HZ5);
 	(void)din;
 }
@@ -190,7 +191,8 @@ static void s1OutputStandby(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s1RelayLog("T0", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_0HZ5);   /* T0 standby: 0.5 Hz */
 
 	(void)din;
@@ -244,7 +246,8 @@ static void s1OutputRunTrolley(uint32_t din)
 	}
 
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 
 	/* K4/K5 follow trolley (K4 first, K5 10 ms later; open immediately on loss).
 	 * They are not part of S1_RUN_RELAY and are driven here. */
@@ -357,7 +360,8 @@ static void s1OutputUps(uint32_t din)
 			doutWrite(SM_RELAY_ALL, relay);
 			s1RelayLog("T3", relay);
 			doutWrite(SM_LED_ALL, led);
-			doutWrite(SM_DRV_ALL, drv);
+			doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 			indicatorSetMode(INDICATOR_BLINK_2HZ);
 			return;
 		}
@@ -395,7 +399,8 @@ static void s1OutputUps(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s1RelayLog("T3", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);              /* Site_ON low during shutdown */
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);              /* Site_ON low during shutdown */
 	indicatorSetMode(INDICATOR_BLINK_2HZ);
 }
 
@@ -490,7 +495,8 @@ static void s1OutputShutdown(uint32_t din)
 	doutWrite(SM_RELAY_ALL, relay);
 	s1RelayLog("T4", relay);
 	doutWrite(SM_LED_ALL, led);
-	doutWrite(SM_DRV_ALL, drv);
+	doutWriteKeep(SM_DRV_ALL, drv,
+			       DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	/* Requirement item 2: after a key-triggered shutdown, both Alive low ->
 	 * 2.0 Hz blink; otherwise keep breathing while waiting for the PCs. */
 	/* sequence.txt T4: 2 Hz while waiting for Alive; after Alive drops the
