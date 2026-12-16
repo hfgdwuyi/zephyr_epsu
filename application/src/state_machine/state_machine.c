@@ -364,7 +364,7 @@ void stateMachineTick(void)
 		 * nothing (safe state). */
 		doutWrite(SM_RELAY_ALL, 0);
 		doutWrite(SM_LED_ALL, 0);
-		doutWrite(SM_DRV_ALL, 0);
+		doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 
 		/* A >= 5 s on/off hold is a software reset (re-samples the DIP). */
 		configErrorOnOffTick(din);

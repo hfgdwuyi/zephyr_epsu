@@ -205,7 +205,7 @@ static void s1OutputOffNoMains(void)
 	doutWrite(SM_RELAY_ALL, 0);   /* all relays / efuse enables off */
 	s1RelayLog("T1", 0);
 	doutWrite(SM_LED_ALL, 0);
-	doutWrite(SM_DRV_ALL, 0);
+	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* T1: 5 Hz */
 }
 
@@ -513,7 +513,7 @@ static void s1OutputSwReset(void)
 	doutWrite(SM_RELAY_ALL, 0);   /* all relays off */
 	s1RelayLog("SW_RESET", 0);
 	doutWrite(SM_LED_ALL, 0);
-	doutWrite(SM_DRV_ALL, 0);
+	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_OFF);
 }
 
@@ -522,7 +522,7 @@ static void s1OutputReset(void)
 	doutWrite(SM_RELAY_ALL, 0);
 	s1RelayLog("RESET", 0);
 	doutWrite(SM_LED_ALL, 0);
-	doutWrite(SM_DRV_ALL, 0);
+	doutWriteKeep(SM_DRV_ALL, 0, DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
 	indicatorSetMode(INDICATOR_BLINK_5HZ);   /* hardware reset: 5 Hz */
 }
 
