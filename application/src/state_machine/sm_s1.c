@@ -424,6 +424,8 @@ enum {
 #define S1_T4_DC_RELAYS (K8_1 | K9 | K11 | K12 | K13)
 
 static uint8_t s1_t4_phase;
+/* T5 来源：true = 从关机(T4)来，false = 从开机(T2)来 */
+static bool    s1_t5_from_off;
 static int64_t s1_t4_phase_ms;
 static bool    s1_t4_ispc_timedout;
 static bool    s1_t4_apphost_timedout;
@@ -767,6 +769,7 @@ smS1State_t smS1Tick(uint32_t din)
 
 	case SM_S1_RUN:   /* T2 running */
 		if (!mains) {
+			s1_t5_from_off = false;
 			s1EnterState(SM_S1_UPS, din);         /* mains lost -> T3 */
 		} else if (onoff_off && !s1_onoff_acted && !smCfgUnchanged(din)) {
 			printk("S1: config changed -> power-off ignored, hold 5 s to reset\n");
@@ -805,9 +808,11 @@ smS1State_t smS1Tick(uint32_t din)
 		break;
 
 	case SM_S1_UPS_RET:   /* T5: UPS 返回态 */
-		/* 从 UPS 切回 AC 后检查 Alive：两路都没有则延时 300 ms 关闭所有 PDC */
+		/* 300ms/120s 只对「关机来源」的 T5 生效；开机来源的 T5 由 Alive 回 RUN */
 		{
 			static int64_t t5_low_ms;
+			static int64_t t5_hi_ms;
+		if (s1_t5_from_off) {
 
 			if (!isPcOn(din) && !isAppHostOn(din)) {
 				if (t5_low_ms == 0) {
@@ -822,9 +827,6 @@ smS1State_t smS1Tick(uint32_t din)
 				t5_low_ms = 0;
 			}
 
-			/* Alive 一直有效：120 s 后强制关闭 PDC */
-			static int64_t t5_hi_ms;
-
 			if (isPcOn(din) || isAppHostOn(din)) {
 				if (t5_hi_ms == 0) {
 					t5_hi_ms = now;
@@ -838,18 +840,23 @@ smS1State_t smS1Tick(uint32_t din)
 				t5_hi_ms = 0;
 			}
 		}
+		}
+
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);
+		} else if (!s1_t5_from_off && (onoff_on || isPcOn(din) || isAppHostOn(din))) {
+			/* 开机来源的 T5：Alive 有效 或 按键 -> 回到开机状态 T2 */
+			s1EnterState(SM_S1_RUN, din);
 		} else if (onoff_on) {
-			/* T5 下不允许直接开机：进 T2 会把 PAC(K4~K7) 使能，
-			 * 而 UPS 返回态要求 PAC 保持关闭，只有 PDC 跟随 Alive。 */
-			printk("S1 T5: PAC must stay off, power-on ignored (Alive to off PDC)\n");
+			/* 关机来源的 T5：按键仍应能开机 */
+			s1EnterState(SM_S1_RUN, din);
 		}
 		break;
 
 	case SM_S1_SHUTDOWN:   /* T4 normal shutdown, three-phase (items 9/10) */
 		if (!mains) {
 			/* T4 关机中掉市电 -> UPS(T3)：沿用 Alive 120s / 300ms 逻辑 */
+			s1_t5_from_off = true;
 			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
