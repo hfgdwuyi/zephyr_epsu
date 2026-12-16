@@ -491,7 +491,9 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 
 	printk("S2: -> %s\n", s2StateName(st));
 
-	s2_k5_state = 0U;          /* restart the PAC2 stagger */
+	if (st != SM_S2_UPS_RET) {
+		s2_k5_state = 0U;  /* restart the PAC2 stagger（UPS_RET 例外） */
+	}
 	/* T4 相位必须在进入新状态时复位，否则上一次关机停在 DC_OFF，
 	 * 下次进 T4 会立刻把负载关掉（Alive 还是高电平也照关）。 */
 	s2T4SetPhase(S2_T4_WAIT_ALIVE);
@@ -798,7 +800,6 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 
 		if (!mains) {
-			s2_t5_from_off = true;
 			s2EnterState(SM_S2_UPS, din);
 		} else if (!s2_t5_from_off && (onoff_on || isPcOn(din) || isAppHostOn(din))) {
 			/* 只有「开机态进来的 T5」才允许回到开机状态 T2 */
@@ -818,6 +819,7 @@ smS2State_t smS2Tick(uint32_t din)
 		if (!mains) {
 			/* T4 关机中掉市电：切到 UPS(T3) 继续等 Alive，
 			 * Alive 一直有效 -> 120 s 强制；变低 -> 300 ms 关机 */
+			s2_t5_from_off = true;   /* 来源=关机态 */
 			s2EnterState(SM_S2_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
