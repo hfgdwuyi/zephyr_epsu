@@ -830,8 +830,14 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 
 		if (!mains) {
-			s2_keep_k5 = true;
-		s2EnterState(SM_S2_UPS, din);
+			/* 关机/待机来源的 T5 再掉市电：直接全关（T1），
+			 * 不进 UPS、不使能 K2。 */
+			if (s2_t5_from_off) {
+				s2EnterState(SM_S2_OFF_NO_MAINS, din);
+			} else {
+				s2_keep_k5 = true;
+				s2EnterState(SM_S2_UPS, din);
+			}
 		} else if (!s2_t5_from_off && (onoff_on || isPcOn(din) || isAppHostOn(din))) {
 			/* 只有「开机态进来的 T5」才允许回到开机状态 T2 */
 			const uint8_t k5s = s2_k5_state;
