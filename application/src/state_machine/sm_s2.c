@@ -368,6 +368,8 @@ enum {
 static uint8_t s2_t4_phase;
 /* T5 进来的来源：true = 从关机(T4)而来，false = 从开机(T2/T3)而来 */
 static bool    s2_t5_from_off;
+/* true: 进入新状态时保留 K5 序列状态（UPS/UPS_RET 切换用） */
+static bool    s2_keep_k5;
 static int64_t s2_t4_phase_ms;
 static bool    s2_t4_ispc_timedout;
 static bool    s2_t4_apphost_timedout;
@@ -491,9 +493,10 @@ static void s2EnterState(smS2State_t st, uint32_t din)
 
 	printk("S2: -> %s\n", s2StateName(st));
 
-	if (st != SM_S2_UPS_RET) {
-		s2_k5_state = 0U;  /* restart the PAC2 stagger（UPS_RET 例外） */
+	if (!s2_keep_k5) {
+		s2_k5_state = 0U;  /* restart the PAC2 stagger */
 	}
+	s2_keep_k5 = false;
 	/* T4 相位必须在进入新状态时复位，否则上一次关机停在 DC_OFF，
 	 * 下次进 T4 会立刻把负载关掉（Alive 还是高电平也照关）。 */
 	s2T4SetPhase(S2_T4_WAIT_ALIVE);
@@ -685,7 +688,8 @@ smS2State_t smS2Tick(uint32_t din)
 				break;
 			}
 			s2_onoff_acted = true;
-			s2EnterState(SM_S2_RUN, din);
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_RUN, din);
 		}
 		break;
 
@@ -698,7 +702,8 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_RUN:   /* T2 running */
 		if (!mains) {
 			s2_t5_from_off = false;
-			s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_UPS, din);    /* mains lost -> T3 */
 		} else if (onoff_off && !s2_onoff_acted && !smCfgUnchanged(din)) {
 			printk("S2: config changed -> power-off ignored, hold 5 s to reset\n");
 		} else if (onoff_off && !s2_onoff_acted) {
@@ -716,7 +721,8 @@ smS2State_t smS2Tick(uint32_t din)
 				const uint8_t k5s = s2_k5_state;
 				const int64_t k5m = s2_k5_ms;
 
-				s2EnterState(SM_S2_UPS_RET, din);
+				s2_keep_k5 = true;
+		s2EnterState(SM_S2_UPS_RET, din);
 				s2_k5_state = k5s;
 				s2_k5_ms    = k5m;
 			}
@@ -800,13 +806,15 @@ smS2State_t smS2Tick(uint32_t din)
 		}
 
 		if (!mains) {
-			s2EnterState(SM_S2_UPS, din);
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_UPS, din);
 		} else if (!s2_t5_from_off && (onoff_on || isPcOn(din) || isAppHostOn(din))) {
 			/* 只有「开机态进来的 T5」才允许回到开机状态 T2 */
 			const uint8_t k5s = s2_k5_state;
 			const int64_t k5m = s2_k5_ms;
 
-			s2EnterState(SM_S2_RUN, din);
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_RUN, din);
 			s2_k5_state = k5s;
 			s2_k5_ms    = k5m;
 		} else if (onoff_on) {
@@ -820,13 +828,15 @@ smS2State_t smS2Tick(uint32_t din)
 			/* T4 关机中掉市电：切到 UPS(T3) 继续等 Alive，
 			 * Alive 一直有效 -> 120 s 强制；变低 -> 300 ms 关机 */
 			s2_t5_from_off = true;   /* 来源=关机态 */
-			s2EnterState(SM_S2_UPS, din);
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
 				printk("S2: config changed since power-up -> power-on refused, hold 5 s to reset\n");
 				break;
 			}
-			s2EnterState(SM_S2_RUN, din);
+			s2_keep_k5 = true;
+		s2EnterState(SM_S2_RUN, din);
 		}
 		break;
 
