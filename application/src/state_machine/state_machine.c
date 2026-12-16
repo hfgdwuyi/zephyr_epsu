@@ -483,44 +483,11 @@ void stateMachineTick(void)
 	sm_pend_led = (sm_pend_led & ~LED_IS_PC_ON) | ((pc_leds_live && isPcOn(din)) ? LED_IS_PC_ON : 0ULL);
 	sm_pend_led = (sm_pend_led & ~LED_APP_HOST_ON) | ((pc_leds_live && isAppHostOn(din)) ? LED_APP_HOST_ON : 0ULL);
 
-	/* ---- Shutdown (T4) re-arms the DIP decision ----
-	 * A DIP change while the unit is powered on must not switch the system;
-	 * once it has been shut down the configuration is sampled again, so the next
-	 * power-on uses the new pattern (or reports a config error). */
-	const bool shutdown = (state == (int)SM_S1_SHUTDOWN) ||
-			      (state == (int)SM_S2_SHUTDOWN);
+	/* 关机不再重新检测配置（原 shutdown -> re-detect）。
+	 * 该重检在配置非法时会进 SYSTEM_NONE（relay=0），把待机保持的
+	 * K3/K10 清掉再重新使能，现场就是"K3/K10 关掉又开"。
+	 * 配置检测只在 上电 / 复位 / 开机 时做。 */
 
-	if (shutdown && g_prev_state != state && g_system_locked) {
-		/* PPT-section 16 rule 6: at power-off the configuration jumpers are
-		 * re-checked against the running SW branch. If they were changed
-		 * while running, the system PC must be warned and offered the
-		 * 10 s countdown dialog - that needs the PC link (Ethernet) and is
-		 * not implemented yet, so it is only logged here. */
-		const bool live_s1 = (din & BIT(DIN_S1_SYSTEM_CONFIG)) != 0U;
-		const bool live_s2 = (din & BIT(DIN_S2_SYSTEM_CONFIG)) != 0U;
-		const bool same    = ((g_system == SYSTEM_S1) && live_s1 && !live_s2) ||
-				     ((g_system == SYSTEM_S2) && !live_s1 && live_s2);
-
-		if (!same) {
-			/* sequence.txt T4: "关机时需检测与开机时的系统配置是否一致，
-			 * 不一致需强制 reset" - the reset is deferred until the
-			 * shutdown has finished (all outputs already cut). */
-			g_cfg_mismatch = true;
-			if (!terminalIsQuiet()) {
-				printk("STATEMACHINE: config jumpers changed while running "
-				       "-> force PDM reset after shutdown\n");
-			}
-		} else {
-			g_cfg_mismatch = false;
-		}
-
-		g_system_locked  = false;
-		g_pending        = SYSTEM_NONE;
-		g_pending_timing = false;
-		if (!terminalIsQuiet()) {
-			printk("STATEMACHINE: shutdown -> re-detect\n");
-		}
-	}
 	g_prev_state = state;
 	/* 统一提交：一个 tick 只写一次，三组一起刷到 GPIO */
 	bspDoutWriteGroup(SM_RELAY_ALL, sm_pend_relay);
