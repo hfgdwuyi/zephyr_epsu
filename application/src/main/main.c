@@ -20,36 +20,21 @@
 #include "tmp75.h"
 #include "fan_ctrl.h"
 
-/* ---- Heartbeat LED thread ---- */
+/* ---- Heartbeat LED: k_timer（不再用线程，彻底与应用解耦） ---- */
 
-static void heartbeatThreadFn(void *p1, void *p2, void *p3)
+#define HEARTBEAT_PERIOD_MS 200
+
+static void heartbeatTimerFn(struct k_timer *timer)
 {
-	while (1) {
-		bspLedToggle(SYSTEM_OK_LED_NUM);  
-
-		k_sleep(K_MSEC(200));
-	}
+	bspLedToggle(SYSTEM_OK_LED_NUM);
 }
 
-#define HEARTBEAT_STACK_SZ 512
-/* 心跳灯与应用解耦：用较高优先级 + 独立线程，避免被状态机的 GPIO 刷新
- * 饿死导致 200ms 心跳灯不闪（见 0.2.62 的教训）。 */
-#define HEARTBEAT_PRIO     2
-
-K_THREAD_STACK_DEFINE(heartbeatStack, HEARTBEAT_STACK_SZ);
-static struct k_thread heartbeatThread;
+K_TIMER_DEFINE(heartbeatTimer, heartbeatTimerFn, NULL);
 
 static void heartbeatStart(void)
 {
-	k_tid_t tid = k_thread_create(&heartbeatThread,
-			heartbeatStack,
-			K_THREAD_STACK_SIZEOF(heartbeatStack),
-			heartbeatThreadFn,
-			NULL, NULL, NULL,
-			HEARTBEAT_PRIO, 0, K_NO_WAIT);
-	if (tid == NULL) {
-		printk("ERROR spawning heartbeat LED thread\n");
-	}
+	k_timer_start(&heartbeatTimer, K_MSEC(HEARTBEAT_PERIOD_MS),
+		      K_MSEC(HEARTBEAT_PERIOD_MS));
 }
 
 /* ========== main() ========== */
