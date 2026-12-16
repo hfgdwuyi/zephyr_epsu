@@ -332,7 +332,9 @@ static void s2OutputUps(uint32_t din)
 	/* Variant B - requirement row 14 (shutdown mode):
 	 * Site_ON low, keep the PC outlets powered, cut all once both Alive are
 	 * low or after SM_SHUTDOWN_MS. IS_PC outlet = K9|K11, APP_HOST = K5. */
-	const uint64_t relay = S2_UPS_RELAY | K5;
+	/* K5 只在"K5 原本已闭合且不是关机态进来的"时保持 */
+const uint64_t relay = S2_UPS_RELAY |
+	((s2_k5_state == 2U) ? (uint64_t)K5 : 0ULL);
 
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T3", relay);
