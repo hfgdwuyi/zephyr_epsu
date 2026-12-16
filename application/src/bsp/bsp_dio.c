@@ -234,7 +234,8 @@ void bspDoutWriteGroup(uint64_t grp, uint64_t val)
 
 	atomic_set(&dout_state[0], (atomic_val_t)(uint32_t)nw);
 	atomic_set(&dout_state[1], (atomic_val_t)(uint32_t)(nw >> 32));
-	bspDoutUpdate();
+	/* 不再在这里立即 bspDoutUpdate()：调度器已有 1 ms 的刷新，
+	 * 这里再刷一次会让 GPIO 写入量翻倍，把低优先级的心跳灯线程饿死。 */
 }
 
 void bspDoutUpdate(void)
