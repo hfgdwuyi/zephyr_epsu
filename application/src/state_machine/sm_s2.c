@@ -133,6 +133,23 @@ static uint64_t s2ModeLed(void)
 
 /* T0 standby (md T0): K3,K10 + S2_SYS(+SOLO) LEDs + the mains-detect drivers;
  * the trolley signals follow the 2 s debounced trolley state. */
+/* UPS -> AC 返回态：K3 通、K2 断、PDC 保持、PAC(K4~K7) 关 */
+static void s2OutputUpsRet(uint32_t din)
+{
+	uint64_t led   = s2ModeLed() | LED_PWR24V_COND | LED_CP24V_ON |
+			 LED_PAC230V_COND | LED_GRID_COND(din);
+	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
+	uint64_t relay = K3 | K10 | K8_1 | K8_2 | K9 | K11 | K12 | K13;
+
+	doutWrite(SM_RELAY_ALL, relay);
+	s2RelayLog("T5", relay);
+	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
+	doutWriteKeep(SM_DRV_ALL, drv,
+		      DRV_TROLLEY_EN | DRV_TRL_MU_IS_PC | DRV_TRL_MU_MCU);
+	indicatorSetMode(INDICATOR_BLINK_0HZ5);
+	(void)din;
+}
+
 static void s2OutputStandby(uint32_t din)
 {
 	uint64_t led = s2ModeLed() | LED_PWR24V_COND | LED_CP24V_ON |
@@ -451,6 +468,7 @@ static void s2Output(smS2State_t st, uint32_t din)
 	case SM_S2_SHUTDOWN:     s2OutputShutdown(din);  break;
 	case SM_S2_RESET:        s2OutputReset();        break;
 	case SM_S2_SW_RESET:     s2OutputSwReset();     break;
+	case SM_S2_UPS_RET:      s2OutputUpsRet(din);    break;
 	default:                                         break;
 	}
 }
@@ -526,6 +544,7 @@ static const char *s2StateName(smS2State_t st)
 	case SM_S2_SHUTDOWN:     return "SHUTDOWN (T4)";
 	case SM_S2_RESET:        return "RESET (hardware)";
 	case SM_S2_SW_RESET:     return "SW_RESET (software)";
+	case SM_S2_UPS_RET:      return "UPS_RETURN (T5)";
 	default:                 return "?";
 	}
 }
@@ -679,12 +698,8 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_UPS:   /* T3 UPS mode (sequence.txt) */
 		/* 市电恢复：直接回开机状态(T2)，K2 断、K3 通，其余保持 */
 		if (isMainsOk(din)) {
-			const uint8_t k5s = s2_k5_state;
-			const int64_t k5m = s2_k5_ms;
-
-			s2EnterState(SM_S2_RUN, din);
-			s2_k5_state = k5s;
-			s2_k5_ms    = k5m;
+			/* UPS -> AC：进 T5(UPS_RETURN)，PAC 保持关闭、PDC 跟随 Alive */
+			s2EnterState(SM_S2_UPS_RET, din);
 			break;
 		}
 
@@ -733,6 +748,44 @@ smS2State_t smS2Tick(uint32_t din)
 		/* 市电恢复 -> 回到 T2（本表"下一状态 T1 或 T2"）*/
 		/* 市电恢复：不跳回 T2，仅由下方继电器逻辑切换 K2/K3 */
 		break;
+
+	case SM_S2_UPS_RET:   /* T5: UPS 返回态 */
+	{
+		static int64_t t5_low_ms, t5_hi_ms;
+
+		if (!isPcOn(din) && !isAppHostOn(din)) {
+			if (t5_low_ms == 0) {
+				t5_low_ms = now;
+			} else if ((now - t5_low_ms) >= (int64_t)SM_DC_OFF_DELAY_MS) {
+				printk("S2 T5: both Alive invalid +300 ms -> PDC off\n");
+				t5_low_ms = 0;
+				s2EnterState(SM_S2_STANDBY, din);
+				break;
+			}
+		} else {
+			t5_low_ms = 0;
+		}
+
+		if (isPcOn(din) || isAppHostOn(din)) {
+			if (t5_hi_ms == 0) {
+				t5_hi_ms = now;
+			} else if ((now - t5_hi_ms) >= (int64_t)SM_SHUTDOWN_MS) {
+				printk("S2 T5: Alive still valid after 120 s -> force PDC off\n");
+				t5_hi_ms = 0;
+				s2EnterState(SM_S2_STANDBY, din);
+				break;
+			}
+		} else {
+			t5_hi_ms = 0;
+		}
+
+		if (!mains) {
+			s2EnterState(SM_S2_UPS, din);
+		} else if (onoff_on) {
+			printk("S2 T5: PAC must stay off, power-on ignored\n");
+		}
+		break;
+	}
 
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {

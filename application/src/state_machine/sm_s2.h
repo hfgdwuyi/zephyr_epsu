@@ -38,6 +38,7 @@ typedef enum {
 	SM_S2_SHUTDOWN,         /* normal shutdown (md T4)              */
 	SM_S2_RESET,            /* hardware reset                       */
 	SM_S2_SW_RESET,         /* software reset (all off, then T0/T1) */
+	SM_S2_UPS_RET,          /* UPS -> AC return state (T5) */
 	SM_S2_STATE_COUNT
 } smS2State_t;
 
