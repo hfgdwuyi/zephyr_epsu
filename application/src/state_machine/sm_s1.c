@@ -819,6 +819,12 @@ smS1State_t smS1Tick(uint32_t din)
 		break;
 
 	case SM_S1_UPS_RET:   /* T5: UPS 返回态 */
+		/* 从 UPS 切回 AC 后检查 Alive：两路都没有则关闭所有 PDC 输出 */
+		if (!isPcOn(din) && !isAppHostOn(din)) {
+			printk("S1 T5: UPS->AC, both Alive invalid -> PDC off\n");
+			s1EnterState(SM_S1_STANDBY, din);
+			break;
+		}
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
