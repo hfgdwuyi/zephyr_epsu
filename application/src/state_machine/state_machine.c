@@ -250,9 +250,16 @@ void stateMachineInit(void)
 
 void stateMachineTick(void)
 {
-	sm_pend_relay = 0U;
-	sm_pend_led   = 0U;
-	sm_pend_drv   = 0U;
+	/* 缓冲从"当前生效的位图"开始：本轮没有写到的位保持原值。
+	 * 这样 T2 的 100 ms 错峰窗口"不写继电器"就真的保持上一状态，
+	 * 不会像原来从 0 开始那样把继电器全清掉。 */
+	{
+		const uint64_t cur = bspDoutGetBitmap();
+
+		sm_pend_relay = cur & SM_RELAY_ALL;
+		sm_pend_led   = cur & SM_LED_ALL;
+		sm_pend_drv   = cur & SM_DRV_ALL;
+	}
 
 	const uint32_t din = bspDinGetBitmap();   /* one input snapshot per tick */
 
