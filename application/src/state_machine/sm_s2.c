@@ -141,6 +141,11 @@ static void s2OutputUpsRet(uint32_t din)
 	uint64_t drv   = DRV_MAINS_CONNECTED_MCU | DRV_MAINS_CONNECTED_IS_PC;
 	uint64_t relay = K3 | K10 | K8_1 | K8_2 | K9 | K11 | K12 | K13;
 
+	/* 小车连接时 K5(PAC2) 保持使能，不在 T5 掉一次再开 */
+	if (isTrolleyConnectedDebounced()) {
+		relay |= K5;
+	}
+
 	doutWrite(SM_RELAY_ALL, relay);
 	s2RelayLog("T5", relay);
 	doutWriteKeep(SM_LED_ALL, led, LED_TROLLEY_CONNECTED);
@@ -698,8 +703,16 @@ smS2State_t smS2Tick(uint32_t din)
 	case SM_S2_UPS:   /* T3 UPS mode (sequence.txt) */
 		/* 市电恢复：直接回开机状态(T2)，K2 断、K3 通，其余保持 */
 		if (isMainsOk(din)) {
-			/* UPS -> AC：进 T5(UPS_RETURN)，PAC 保持关闭、PDC 跟随 Alive */
-			s2EnterState(SM_S2_UPS_RET, din);
+			/* UPS -> AC：进 T5(UPS_RETURN)，PAC 保持关闭、PDC 跟随 Alive；
+			 * 保留 PAC2(K5) 的序列状态，避免 K5 被重新走 3 s 延时 */
+			{
+				const uint8_t k5s = s2_k5_state;
+				const int64_t k5m = s2_k5_ms;
+
+				s2EnterState(SM_S2_UPS_RET, din);
+				s2_k5_state = k5s;
+				s2_k5_ms    = k5m;
+			}
 			break;
 		}
 
@@ -782,8 +795,13 @@ smS2State_t smS2Tick(uint32_t din)
 		if (!mains) {
 			s2EnterState(SM_S2_UPS, din);
 		} else if (onoff_on || isPcOn(din) || isAppHostOn(din)) {
-			/* Alive 有效（或按键开机）-> 回到开机状态 T2 */
+			/* Alive 有效（或按键开机）-> 回到开机状态 T2（保留 K5 序列状态） */
+			const uint8_t k5s = s2_k5_state;
+			const int64_t k5m = s2_k5_ms;
+
 			s2EnterState(SM_S2_RUN, din);
+			s2_k5_state = k5s;
+			s2_k5_ms    = k5m;
 		}
 		break;
 	}
