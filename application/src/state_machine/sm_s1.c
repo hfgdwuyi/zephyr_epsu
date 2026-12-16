@@ -735,7 +735,9 @@ smS1State_t smS1Tick(uint32_t din)
 
 	case SM_S1_STANDBY:   /* T0 standby */
 		if (!mains) {
-			s1EnterState(SM_S1_OFF_NO_MAINS, din);   /* mains lost -> T1 */
+			/* T4 关机中掉市电：切到 UPS(T3) 继续等 Alive，
+			 * Alive 一直有效 -> 120 s 强制；变低 -> 300 ms 关机 */
+			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
 				printk("S1: config changed since power-up -> power-on refused, hold 5 s to reset\n");

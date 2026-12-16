@@ -709,7 +709,9 @@ smS2State_t smS2Tick(uint32_t din)
 
 	case SM_S2_SHUTDOWN:   /* T4 three-phase shutdown (items 9/10) */
 		if (!mains) {
-			s2EnterState(SM_S2_OFF_NO_MAINS, din);   /* mains lost -> T1 */
+			/* T4 关机中掉市电：切到 UPS(T3) 继续等 Alive，
+			 * Alive 一直有效 -> 120 s 强制；变低 -> 300 ms 关机 */
+			s2EnterState(SM_S2_UPS, din);
 		} else if (onoff_on) {
 			if (!smCfgUnchanged(din)) {
 				printk("S2: config changed since power-up -> power-on refused, hold 5 s to reset\n");
