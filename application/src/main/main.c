@@ -32,7 +32,9 @@ static void heartbeatThreadFn(void *p1, void *p2, void *p3)
 }
 
 #define HEARTBEAT_STACK_SZ 512
-#define HEARTBEAT_PRIO     7
+/* 心跳灯与应用解耦：用较高优先级 + 独立线程，避免被状态机的 GPIO 刷新
+ * 饿死导致 200ms 心跳灯不闪（见 0.2.62 的教训）。 */
+#define HEARTBEAT_PRIO     2
 
 K_THREAD_STACK_DEFINE(heartbeatStack, HEARTBEAT_STACK_SZ);
 static struct k_thread heartbeatThread;
