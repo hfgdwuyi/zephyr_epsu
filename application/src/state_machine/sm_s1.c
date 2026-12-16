@@ -841,9 +841,9 @@ smS1State_t smS1Tick(uint32_t din)
 		if (!mains) {
 			s1EnterState(SM_S1_UPS, din);
 		} else if (onoff_on) {
-			if (smCfgUnchanged(din)) {
-				s1EnterState(SM_S1_RUN, din);
-			}
+			/* T5 下不允许直接开机：进 T2 会把 PAC(K4~K7) 使能，
+			 * 而 UPS 返回态要求 PAC 保持关闭，只有 PDC 跟随 Alive。 */
+			printk("S1 T5: PAC must stay off, power-on ignored (Alive to off PDC)\n");
 		}
 		break;
 
