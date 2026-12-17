@@ -1176,7 +1176,7 @@ restore:
 	bspEthPhyNormalize();   /* 环回测试可能改动 CTRL2，一并归一化 */
 }
 
-#define ETH_LINKTEST_PEER "192.168.1.10"
+#define ETH_LINKTEST_PEER "10.1.1.1"
 #define ETH_LINKTEST_MAX  20
 
 static struct k_work_delayable linkTestWork;
