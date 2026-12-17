@@ -7,6 +7,8 @@
  *   INDICATOR_ON     : running - constant 1.5 V
  *   INDICATOR_OFF    : shutdown / reset - 0 V
  *   INDICATOR_MANUAL : driven directly by bspAoutWrite() (debug)
+ *   INDICATOR_BLINK_2HZ : 500 ms square (power-on / power-off process)
+ *   INDICATOR_BLINK_5HZ : 200 ms square (config-error, per PPT-section 16)
  *
  * While the on/off key is held (indicatorSetBreathFast(true)) the same breathing
  * waveform is used with half the period (double frequency) as key feedback.
@@ -28,6 +30,10 @@ typedef enum {
 	INDICATOR_BREATH,    /* 0->1.5V->0 breathing (4 s) */
 	INDICATOR_ON,        /* constant 1.5 V */
 	INDICATOR_MANUAL,    /* driven by bspAoutWrite() directly */
+	INDICATOR_BLINK_0HZ5, /* 2000 ms square: standby / shutdown done */
+	INDICATOR_BLINK_2HZ,  /* 500 ms square: power on/off process       */
+	INDICATOR_BLINK_5HZ,  /* 200 ms square: fault (T1 / config error /
+	                       * hardware reset)                          */
 } indicatorMode_t;
 
 /*! Set the indicator mode (applies immediately) */
@@ -35,6 +41,9 @@ void indicatorSetMode(indicatorMode_t mode);
 
 /*! Current indicator mode */
 indicatorMode_t indicatorGetMode(void);
+
+/*! Human-readable name of the current indication mode (for logging) */
+const char *indicatorGetModeName(void);
 
 /*! Double the breathing frequency (true while the on/off key is held) */
 void indicatorSetBreathFast(bool fast);

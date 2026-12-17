@@ -38,6 +38,7 @@ typedef enum {
 	SM_S2_SHUTDOWN,         /* normal shutdown (md T4)              */
 	SM_S2_RESET,            /* hardware reset                       */
 	SM_S2_SW_RESET,         /* software reset (all off, then T0/T1) */
+	SM_S2_UPS_RET,          /* UPS -> AC return state (T5) */
 	SM_S2_STATE_COUNT
 } smS2State_t;
 
@@ -50,5 +51,8 @@ void smS2Enter(void);
  * @return current state
  */
 smS2State_t smS2Tick(uint32_t din);
+
+/*! true once the T4 shutdown sequence has cut every output (DC_OFF phase) */
+bool smS2T4Done(void);
 
 #endif /* SM_S2_H */

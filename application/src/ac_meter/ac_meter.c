@@ -1,23 +1,31 @@
 /*
- * ac_meter.c — AC mains voltage meter (zero-cross synced RMS) — application layer.
+ * ac_meter.c — AC mains voltage / frequency meter — application layer.
  *
- * 信号：
- *   - zero_en (PC14, TL3310 输出)  : 过零方波（每工频周期一个边沿，50 Hz），双边沿中断测周期/频率
- *   - adc_vin (AIN_ADC_VIN, PC2_C) : 交流采样，Vadc = 1.65 V + Vin × 0.004773
- *   - PA5     (DAC1_OUT2)          : 输出采样镜像，便于示波器观察（呼吸灯不再占用）
+ * Two input signals (see ac_meter.h):
+ *   - zero_en (PC14, TL3310 output)   → period / frequency, via EXTI edge
+ *                                       callback + k_cycle_get_32().
+ *   - adc_vin (AIN_ADC_VIN)           → windowed true RMS, 1 kHz thread.
  *
- * 算法（与过零点严格同步的整周期窗口）：
- *   过零边沿     : 结算上一窗口，清空累加器
- *   每个采样点   : Σv、Σv²、n
- *   下一个边沿   : mean = Σv/n；var = Σv²/n − mean²（自动扣 1.65 V 偏置）
- *                  rms_ac = isqrt(var)；Vin_rms = rms_ac × 20953/100
- *   窗口长度 = 两次过零之间的实际采样点数 ⇒ 结果与采样速率无关。
+ * RMS math (sliding window of one mains period):
+ *   Each tick appends a sample to a ring buffer and maintains running sums.
+ *   Once the buffer holds N = period_us/1000 samples (one full period):
+ *     mean     = sum / N
+ *     variance = sumsq / N - mean^2          (int64; max ~2.4e6, no overflow)
+ *     rms_ac   = isqrt(variance)             (AC component = RMS of deltas)
+ *     vin_rms  = rms_ac * 13956 / 100        (calibrated 2026-12-14:
+ *              2026-12-14 bench: 230 Vac reported 106.623 V with MUL 13956
+ *              -> required MUL = 13956 * 230/106.623 = 30105 (ratio 301.05)
  *
- * 采样线程：5 kHz（200 us 周期），50 Hz 时每周期约 100 点，PA5 波形较平滑。
+ *   Because the window is exactly one period, the result is independent of
+ *   the integration start phase, and the DC offset (nominal 1.65 V) is
+ *   self-calibrated from the window mean rather than hard-coded.
  *
- * 有效性：超过 2 个最长周期（≈66 ms）无过零边沿 → 判"无交流"，Vin/f 归零。
+ * Validity:
+ *   - Edges closer than 2 ms are rejected (TL3310 output jitter).
+ *   - Periods outside [13, 33] ms (~30–75 Hz) are ignored.
+ *   - If no edge arrives for > 2x longest accepted period (~66 ms), AC is
+ *     declared absent and vin_rms / freq reset to 0.
  */
-/*----------------------------------------------------------------------------*/
 
 /* Standard library */
 #include <stdbool.h>
@@ -36,91 +44,78 @@
 /* Application */
 #include "ac_meter.h"
 
-/* Verbose init log: 0 = off (default) */
+/* Verbose init log: 0 = off (default), 1 = print e.g. the zero_en pin */
 #ifndef AC_METER_VERBOSE_LOG
 #define AC_METER_VERBOSE_LOG 0
 #endif
 
-/* ==================== zero_en (TL3310) ==================== */
+/* ==================== zero_en (TL3310) GPIO ==================== */
 
-/* zero-en-gpios defined under the zephyr,user node in app.overlay. */
+/* zero-en-gpios defined under the zephyr,user node in app.overlay.
+ * GPIO_DT_SPEC_GET yields a brace initializer, so it must initialize a real
+ * variable (can't be &-ed inline). */
 static const struct gpio_dt_spec zero_en_spec =
 	GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), zero_en_gpios);
 
-/* ==================== 常量 ==================== */
+/* ==================== Constants ==================== */
 
-/* 量程系数（按实测标定）。
- *
- * 理论：Vadc = 1.65 + Vin × 0.004773 ⇒ 系数应为 209.53（MN=20953/DIV=100）。
- * 实测：交流 220 V 时读数 157 V（PA5 峰峰约 2 V，与读数自洽），
- *       即实际硬件分压比只有理论值的 0.714 倍。
- *       标定：209.53 × 220 / 157 = 293.6
- * 若用外部万用表量到的市电不是 220 V，按比例再调此值即可：
- *       MUL_new = 29360 × 实测电压 / 220
- *
- * 2026-10 再修正：按 52.3 / 50.2 等比例放大（×1.0418）
- *       29360 × 52.3 / 50.2 = 30588 */
-#define AC_METER_VIN_SCALE_MUL 30588U
+/* Voltage scale: Vadc = 1.65 + Vin × 0.004773  ⇒  Vin = (Vadc − 1.65) / 0.004773.
+ * Applied to the RMS of the AC deviation around the mean:
+ *   delta_peak(max swing) = 230 × 1.414 × 0.004773 ≈ 1.552 V
+ *   rms_delta = 1.552 / 1.414 ≈ 1.097 V  →  × 20953 / 100 ≈ 229.8 V ✓ */
+/* One-pole low-pass on the published RMS. The sliding window covers exactly one
+ * mains cycle (~20 samples at ~1 kHz), so the raw RMS jitters by ~1/sqrt(2N)
+ * (~16 %). With updates every ~1 ms this constant gives tau ~= 256 ms, which
+ * cuts the visible jitter by more than an order of magnitude. */
+#define AC_METER_RMS_TAU 256
+
+#define AC_METER_VIN_SCALE_MUL 30105U
 #define AC_METER_VIN_SCALE_DIV 100U
 
-/* 12 bit ADC，VDDA = 3.3 V */
+/* mV per LSB of the 12-bit ADC, VDDA = 3.3 V */
 #define AC_METER_ADC_VREF_MV   3300U
 #define AC_METER_ADC_MAX       4095U
 
-/* 接受的工频周期范围（us）：13–33 ms ≈ 30–77 Hz */
-#define AC_METER_PERIOD_MIN_US 13000U
-#define AC_METER_PERIOD_MAX_US 33000U
+/* Accepted zero-crossing frequency band (dHz, i.e. ×10): 30.0–75.0 Hz */
+#define AC_METER_FREQ_MIN_DHZ  300
+#define AC_METER_FREQ_MAX_DHZ  750
 
-/* 过零边沿最小间隔（us），TL3310 输出抖动保护 */
-#define AC_METER_EDGE_MIN_US   2000U
+/* Minimum edge-to-edge gap to accept (us) — TL3310 output jitter guard */
+#define AC_METER_EDGE_MIN_US   2000
 
-/* 独立采样线程参数：5 kHz */
-#define AC_SAMPLER_PERIOD_US   200U
-#define AC_SAMPLER_PRIO        5
-#define AC_SAMPLER_STACK_SZ    1536
+/* Ring buffer default window: one 50 Hz period at 1 kHz sampling */
+#define AC_METER_DEFAULT_N     20
 
-/* 无过零判定阈值（采样点数）：2 × 最长周期(33 ms) / 200 us ≈ 330 */
-/* 输出平滑：最近 N 个整周期的滑动平均（N×20 ms = 160 ms），
- * 抑制个别窗口因采样点抖动导致的偶发跳变。*/
-#define AC_METER_SMOOTH_N      16
+/* RMS window length bounds (samples at 1 kHz) — 75 Hz .. 30 Hz */
+#define AC_METER_N_MIN         13
+#define AC_METER_N_MAX         33
 
-#define AC_METER_NOEDGE_TICKS  (2U * AC_METER_PERIOD_MAX_US / AC_SAMPLER_PERIOD_US)
+/* ==================== ISR-shared state (volatile) ==================== */
 
-/* ==================== 状态 ==================== */
+/* Written by the zero_en EXTI callback (ISR); read by acMeterUpdate(). */
+static volatile uint32_t s_last_edge_cycles;  /* last edge timestamp         */
+static volatile uint32_t s_prev_edge_cycles;  /* same-slope edge before that */
+static volatile uint32_t s_last_period_us;    /* measured mains period (us)  */
+static volatile uint32_t s_edge_count;        /* total edges seen            */
 
-static volatile uint32_t s_last_edge_cycles;  /* 最近一次边沿时刻            */
-static volatile uint32_t s_prev_edge_cycles;  /* 上一次边沿时刻（求整周期）  */
-static volatile uint32_t s_last_period_us;    /* 实测工频周期（us）          */
-static volatile uint32_t s_edge_count;        /* 累计边沿数                  */
-static volatile uint32_t s_edge_seq;          /* 边沿序号（每个边沿 +1）      */
-static volatile uint32_t s_period_seq;        /* 整周期序号（每 2 个边沿 +1） */
-static volatile uint32_t s_edge_parity;       /* 边沿奇偶计数                 */
+static struct gpio_callback zero_en_cb;       /* zero_en EXTI callback obj   */
 
-static struct gpio_callback zero_en_cb;
+/* ==================== RMS window state ==================== */
 
-/* 过零同步窗口累加器（仅采样线程访问） */
-static int32_t  s_win_sum;                    /* Σv  (mV)   */
-static uint64_t s_win_sumsq;                  /* Σv² (mV²)  */
-static uint32_t s_win_cnt;                    /* 采样点数   */
-static uint32_t s_win_edges;                  /* 已结算到的边沿序号 */
-static uint32_t s_dbg_rms_ac;                 /* 最近一次 rms_ac (mV) */
-static int32_t  s_dbg_mean;                   /* 最近一次 mean (mV) */
-/* 滑动平均 */
-static uint32_t s_vin_hist[AC_METER_SMOOTH_N];
-static uint8_t  s_vin_idx;
-static uint8_t  s_vin_cnt;
-static uint32_t s_vin_sum;
+static int16_t  s_buf[AC_METER_N_MAX];        /* ring buffer of samples (mV) */
+static uint8_t  s_head;                       /* next write index           */
+static uint8_t  s_fill;                       /* samples buffered so far    */
+static uint8_t  s_n;                          /* window length (N samples)  */
+static int32_t  s_sum;                        /* sum of buffered samples    */
+static uint64_t s_sumsq;                      /* sum of squares             */
 
-/* 发布结果 */
+/* ==================== Published results (volatile) ==================== */
+
 static volatile uint32_t s_vin_rms_mv;
-static volatile int16_t  s_freq_dhz;          /* ×10，500 = 50.0 Hz */
+static volatile int16_t  s_freq_dhz;          /* ×10, 500 = 50.0 Hz */
 static volatile bool     s_ac_present;
 
-/* 采样线程 */
-static struct k_thread s_ac_thread;
-K_THREAD_STACK_DEFINE(s_ac_stack, AC_SAMPLER_STACK_SZ);
-
-/* ==================== 工具 ==================== */
+/* ==================== Integer sqrt (bit-by-bit, no float) ==================== */
 
 static uint32_t isqrt32(uint64_t n)
 {
@@ -142,141 +137,90 @@ static uint32_t isqrt32(uint64_t n)
 	return x;
 }
 
-/* ==================== 过零中断 ==================== */
+/* ==================== zero_en EXTI callback (ISR) ==================== */
 
+/*
+ * GPIO callback for zero_en. Called on every rising+falling edge (i.e., every
+ * zero crossing). The mains period is the time between two consecutive
+ * same-slope edges (one full cycle).
+ */
 static void zeroEnCallback(const struct device *port, struct gpio_callback *cb,
 			   gpio_port_pins_t pins)
 {
-	uint32_t now  = k_cycle_get_32();
+	uint32_t now = k_cycle_get_32();
 	uint32_t last = s_last_edge_cycles;
-	uint32_t gap_us;
 
-	ARG_UNUSED(port); ARG_UNUSED(cb); ARG_UNUSED(pins);
-
-	if (last == 0U) {
-		s_last_edge_cycles = now;
-		s_edge_count++;
-		s_edge_seq++;
-		return;
-	}
-
-	gap_us = (uint32_t)k_cyc_to_us_floor32(now - last);
+	/* Reject edges too close together (TL3310 output jitter) */
+	uint32_t gap_us = (uint32_t)k_cyc_to_us_floor32(now - last);
 	if (gap_us < AC_METER_EDGE_MIN_US) {
-		return;   /* 抖动，忽略 */
+		return;   /* keep last_edge so the next valid gap stays correct */
 	}
 
-	/* 双边沿中断：本板每工频周期只有一个边沿（50 Hz），边沿间隔 = 整周期（20 ms） */
-	{
-		uint32_t period_us = (uint32_t)k_cyc_to_us_floor32(now - s_prev_edge_cycles);
-
-		if (period_us > 0U) {
-			s_last_period_us = period_us;
-		}
-	}
+	/* Same-slope edge pair → one full period */
+	uint32_t period_us = (uint32_t)k_cyc_to_us_floor32(now - s_prev_edge_cycles);
 
 	s_prev_edge_cycles = last;
 	s_last_edge_cycles = now;
+	s_last_period_us   = period_us;
 	s_edge_count++;
-	s_edge_seq++;
-
-	/* TL3310 输出为 2× 工频（相邻边沿间隔 = 半个工频周期）。
-	 * 每 2 个边沿构成一个完整工频周期，作为 RMS 窗口的同步点。*/
-	if (++s_edge_parity >= 2U) {
-		s_edge_parity = 0U;
-		s_period_seq++;
-	}
 }
 
-/* ==================== 计算与采样 ==================== */
+/* ==================== Windowed RMS engine ==================== */
 
-/* 结算一个完整周期：mean/variance/isqrt → Vin_rms */
-static void windowFinalize(void)
+/* Map a zero-en-derived period (us) to a window length N. Returns 0 when the
+ * period is out of the accepted range (no AC). */
+static uint8_t nFromPeriod(uint32_t period_us)
 {
-	const uint32_t n = s_win_cnt;
+	uint32_t n = period_us / AC_METER_BASE_PERIOD_US;
 
-	if (n < 4U) {
-		return;   /* 点数太少，丢弃 */
+	if (n < AC_METER_N_MIN || n > AC_METER_N_MAX) {
+		return 0U;
 	}
-
-	/* 精确方差：var = (n·Σv² − (Σv)²) / n²
-	 * 用整数精确计算，避免 (Σv²/n) 与 mean² 两个大数相减时的截断误差。*/
-	const int64_t sum = (int64_t)s_win_sum;
-	const int64_t num = (int64_t)((int64_t)n * (int64_t)s_win_sumsq) - (sum * sum);
-	const int64_t var = (num > 0) ? (num / ((int64_t)n * (int64_t)n)) : 0;
-
-	const uint32_t rms_ac = (var > 0) ? isqrt32((uint64_t)var) : 0U;
-
-	/* 本周期瞬时值 */
-	const uint32_t vin_now = (rms_ac * AC_METER_VIN_SCALE_MUL) / AC_METER_VIN_SCALE_DIV;
-
-	/* 最近 N 个周期滑动平均 → 抑制偶发单周期跳变 */
-	s_vin_sum -= s_vin_hist[s_vin_idx];
-	s_vin_hist[s_vin_idx] = vin_now;
-	s_vin_sum += vin_now;
-	if (++s_vin_idx >= AC_METER_SMOOTH_N) {
-		s_vin_idx = 0;
-	}
-	if (s_vin_cnt < AC_METER_SMOOTH_N) {
-		s_vin_cnt++;
-	}
-	s_vin_rms_mv = s_vin_sum / s_vin_cnt;
+	return (uint8_t)n;
 }
 
-/* 采样线程（5 kHz）：采样 → PA5 镜像 → 累加；过零边沿结算上一周期 */
-static void acSamplerThreadFn(void *p1, void *p2, void *p3)
+static void resetWindow(uint8_t n)
 {
-	uint32_t no_edge_cnt = 0;
-
-	ARG_UNUSED(p1); ARG_UNUSED(p2); ARG_UNUSED(p3);
-
-	while (1) {
-		const uint32_t raw  = bspAinReadRaw(AIN_ADC_VIN);
-		const int16_t  v_mv = (int16_t)((raw * AC_METER_ADC_VREF_MV) / AC_METER_ADC_MAX);
-
-		const uint32_t seq = s_period_seq;
-
-		if (seq != s_win_edges) {
-			/* 新过零边沿：结算上一周期，开启新窗口 */
-			if (s_win_edges != 0U) {
-				windowFinalize();
-				s_ac_present = (s_vin_rms_mv > 0U);
-			}
-			s_win_edges = seq;
-			s_win_sum   = 0;
-			s_win_sumsq = 0;
-			s_win_cnt   = 0;
-			no_edge_cnt = 0;
-		} else if (++no_edge_cnt > AC_METER_NOEDGE_TICKS) {
-			/* 长时间无过零 → 无交流 */
-			s_ac_present = false;
-			s_vin_rms_mv = 0U;
-			s_freq_dhz   = 0;
-			no_edge_cnt  = 0;
-		}
-
-		s_win_sum   += v_mv;
-		s_win_sumsq += (uint64_t)((int32_t)v_mv * (int32_t)v_mv);
-		s_win_cnt++;
-
-		/* 频率（仅当周期在合理范围内）*/
-		{
-			const uint32_t p = s_last_period_us;
-
-			if (p >= AC_METER_PERIOD_MIN_US && p <= AC_METER_PERIOD_MAX_US) {
-				s_freq_dhz = (int16_t)(10000000U / p);
-			}
-		}
-
-		k_usleep(AC_SAMPLER_PERIOD_US);
-	}
+	s_head  = 0;
+	s_fill  = 0;
+	s_sum   = 0;
+	s_sumsq = 0;
+	s_n     = n;
 }
 
-/* 保留接口：调度器仍会调用，实际采样由 acSamplerThreadFn 完成 */
-void acMeterUpdate(void)
+/*
+ * Append one sample (mV) to the ring buffer; once full, return the RMS of the
+ * AC deviation around the window mean (mV). Returns 0 while not yet full.
+ * Sliding window removes the stale sample before inserting the new one.
+ */
+static uint32_t windowPush(int16_t v)
 {
+	if (s_fill == s_n) {
+		int16_t out = s_buf[s_head];
+		s_sum   -= out;
+		s_sumsq -= (uint64_t)((uint32_t)(int32_t)out * (uint32_t)(int32_t)out);
+	} else {
+		s_fill++;
+	}
+
+	s_buf[s_head] = v;
+	s_head = (uint8_t)((s_head + 1U) % s_n);
+
+	s_sum   += v;
+	s_sumsq += (uint64_t)((uint32_t)(int32_t)v * (uint32_t)(int32_t)v);
+
+	if (s_fill < s_n) {
+		return 0U;   /* window not yet full */
+	}
+
+	int32_t  mean = s_sum / (int32_t)s_n;
+	uint64_t mean2 = (uint64_t)((uint32_t)(int32_t)mean * (uint32_t)(int32_t)mean);
+	uint64_t var = s_sumsq / s_n - mean2;
+
+	return isqrt32(var);
 }
 
-/* ==================== 初始化 ==================== */
+/* ==================== public API ==================== */
 
 void acMeterInit(void)
 {
@@ -284,24 +228,12 @@ void acMeterInit(void)
 	s_prev_edge_cycles = 0;
 	s_last_period_us   = 0;
 	s_edge_count       = 0;
-	s_edge_seq         = 0;
-	s_period_seq       = 0;
-	s_edge_parity      = 0;
 	s_vin_rms_mv       = 0;
 	s_freq_dhz         = 0;
 	s_ac_present       = false;
-	s_win_sum          = 0;
-	s_win_sumsq        = 0;
-	s_win_cnt          = 0;
-	s_win_edges        = 0;
-	s_vin_idx          = 0;
-	s_vin_cnt          = 0;
-	s_vin_sum          = 0;
-	for (uint8_t k = 0; k < AC_METER_SMOOTH_N; k++) {
-		s_vin_hist[k] = 0;
-	}
+	resetWindow(AC_METER_DEFAULT_N);
 
-	/* zero_en GPIO：输入 + 双边沿中断 */
+	/* zero_en GPIO: input + both-edge interrupt */
 	if (!device_is_ready(zero_en_spec.port)) {
 		printk("AC_METER: zero_en GPIO not ready\n");
 		return;
@@ -311,18 +243,70 @@ void acMeterInit(void)
 	gpio_add_callback(zero_en_spec.port, &zero_en_cb);
 	gpio_pin_interrupt_configure_dt(&zero_en_spec, GPIO_INT_EDGE_BOTH);
 
-	/* 启动独立采样线程（5 kHz）：过零同步整周期 RMS + PA5 镜像 */
-	k_thread_create(&s_ac_thread, s_ac_stack, K_THREAD_STACK_SIZEOF(s_ac_stack),
-			acSamplerThreadFn, NULL, NULL, NULL,
-			AC_SAMPLER_PRIO, 0, K_NO_WAIT);
-
 #if AC_METER_VERBOSE_LOG
 	printk("AC_METER: zero_en on %s pin %u, init done\n",
 	       zero_en_spec.port->name, zero_en_spec.pin);
 #endif
 }
 
-/* ==================== 查询接口 ==================== */
+void acMeterUpdate(void)
+{
+	/* 1) count ticks since the last zero_en edge */
+	static uint32_t last_edges;
+	static uint32_t ticks_since_edge;
+
+	uint32_t edges = s_edge_count;
+	if (edges != last_edges) {
+		last_edges = edges;
+		ticks_since_edge = 0;
+	} else {
+		ticks_since_edge++;
+	}
+
+	/* 2) sample adc_vin and slide the RMS window (regardless of validity) */
+	int16_t v_mv = (int16_t)((bspAinReadRaw(AIN_ADC_VIN) * AC_METER_ADC_VREF_MV)
+				  / AC_METER_ADC_MAX);
+	uint32_t rms_ac = windowPush(v_mv);
+
+	/* 3) zero-crossing validity: accepted period + edges still arriving */
+	uint32_t period_us = s_last_period_us;
+	uint8_t  n         = nFromPeriod(period_us);
+	bool     valid     = (n != 0U) && (ticks_since_edge <= 2U * AC_METER_N_MAX);
+
+	if (!valid) {
+		s_ac_present = false;
+		s_freq_dhz   = 0;
+		s_vin_rms_mv = 0U;
+		return;
+	}
+
+	/* 4) re-anchor the window length when the period changes so it always
+	 * spans exactly one cycle. A reset refills in ~N ms (rms_ac stays 0). */
+	if (n != s_n) {
+		resetWindow(n);
+		s_vin_rms_mv = 0U;
+		return;
+	}
+
+	/* 5) publish frequency (×10 Hz) and RMS */
+	s_freq_dhz = (int16_t)(10000000U / period_us);   /* 20,000 us → 500 */
+
+	if (rms_ac != 0U) {
+		const uint32_t y = (rms_ac * AC_METER_VIN_SCALE_MUL) /
+				   AC_METER_VIN_SCALE_DIV;
+
+		if (s_vin_rms_mv == 0U) {
+			s_vin_rms_mv = y;          /* first value: no ramp from 0 */
+		} else {
+			const int32_t d = (int32_t)y - (int32_t)s_vin_rms_mv;
+
+			s_vin_rms_mv = (uint32_t)((int32_t)s_vin_rms_mv +
+						  d / AC_METER_RMS_TAU);
+		}
+	}
+
+	s_ac_present = true;
+}
 
 uint32_t acMeterGetVinRmsMv(void)
 {
@@ -332,11 +316,6 @@ uint32_t acMeterGetVinRmsMv(void)
 int16_t acMeterGetVinFreq(void)
 {
 	return s_freq_dhz;
-}
-
-uint32_t acMeterGetEdgeCount(void)
-{
-	return s_edge_count;
 }
 
 bool acMeterAcPresent(void)

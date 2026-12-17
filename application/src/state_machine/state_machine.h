@@ -6,14 +6,15 @@
  *
  *   pj2  pj3  pj4   mode
  *    0    0    x    invalid
- *    1    0    0    S1 system
- *    1    0    1    invalid (S1 and solo both active -> do not enter)
+ *    1    0    x    S1 system      (solo jumper NEGLECTED - PPT-16 rule 1)
  *    0    1    0    S2 class system
  *    0    1    1    S2 solo system
  *    1    1    x    invalid
  *
- * NOTE: solo (pj4) is only meaningful under S2; an active pj4 vetoes S1 (avoids S1/solo coupling).
- *       Solo is latched together with the main mode (not followed live).
+ * NOTE: solo (pj4) is only meaningful under S2. Per PPT-section 16 rule 1, when
+ *       only S1 is enabled the Solo/classic jumper is ignored and no longer
+ *       vetoes S1. Solo is latched together with the main mode (not followed
+ *       live).
  *
  * The DIP pattern is sampled once per power-on/reset and then latched (see
  * state_machine.c::stateMachineTick). While the unit is powered on, a DIP change
@@ -21,9 +22,9 @@
  * a reset / power cycle.
  *
  * An invalid/conflicting pattern latches the error state: no relay/LED/driver is
- * driven and the status indicator breathes at the on/off-key feedback rate
- * (double frequency). A SYSTEM_RESET, a >=5 s on/off-key hold (software reset,
- * acts on release) or a power cycle re-samples the DIP.
+ * driven and the system ON/OFF LED blinks at 5.0 Hz (PPT-section 16 rules 3/4).
+ * A SYSTEM_RESET, a >=5 s on/off-key hold (software reset, acts while pressed)
+ * or a power cycle re-samples the DIP.
  *
  * Full S1 implementation: sm_s1.c/h (T0~T4 + RESET).
  * Full S2 implementation: sm_s2.c/h (T0~T4 + RESET; sub-mode solo/classic via pj4).
@@ -167,8 +168,46 @@ static inline bool isAppHostOn(uint32_t din)
 /* ==================== 24V output OK (AIN_ADC_PDC0 / PA6) ==================== */
 /* Precondition for power-on / normal shutdown: 24V output OK (scaled mV).
  * Threshold must be calibrated for the actual hardware. */
+/* Rails: 24 Vdc = R2 (3_c) -> adc_pdc0 ; 230 Vac = R1 (2_c) -> adc_vin */
 #define SM_24V_AIN_CH   AIN_ADC_PDC0
 #define SM_24V_MIN_MV   2200U
+
+/* ---- Rail panel LEDs: light only above the measured thresholds ----
+ * 24 Vdc = R2 (adc_pdc0) > 22 V ; 230 Vac = R1 (adc_vin RMS) > 220 V */
+#define SM_24V_LED_MIN_MV   22000U
+#define SM_230V_LED_MIN_MV  220000U
+
+static inline bool sm24VLedOn(void)
+{
+	return sensorGetPhys(SM_24V_AIN_CH) > SM_24V_LED_MIN_MV;
+}
+
+static inline bool sm230VLedOn(void)
+{
+	extern uint32_t acMeterGetVinRmsMv(void);
+
+	return acMeterGetVinRmsMv() > SM_230V_LED_MIN_MV;
+}
+
+/* Use these in the per-state LED sets instead of the raw bits. */
+/* 输入 AC 指示：跟 ME_BOX_ERROR（市电正常）信号 */
+#define LED_GRID_COND(d) (isMainsOk(d) ? (uint64_t)LED_GRID_PWR_IN : 0ULL)
+
+#define LED_PWR24V_COND  (sm24VLedOn()  ? (uint64_t)LED_PWR24V_ON  : 0ULL)
+#define LED_PAC230V_COND (sm230VLedOn() ? (uint64_t)LED_PAC230V_ON : 0ULL)
+
+/*! Both rails present (24 Vdc and 230 Vac).
+ *  sequence.txt: "若 PDM24V、230VAC 还没供电，继电器和 EFUSE 直接使能；
+ *  若已供电，各 EFUSE 延时 100 ms ..." */
+static inline bool smRailsReady(void);
+
+static inline bool smRailsReady(void)
+{
+	/* 230 Vac 用 AC 采样通道 R1(adc_vin) 的过零/存在判定，
+	 * 24 Vdc 用 R2(adc_pdc0) 的电压阈值判定 */
+	extern bool acMeterAcPresent(void);
+	return acMeterAcPresent() && (sensorGetPhys(SM_24V_AIN_CH) >= SM_24V_MIN_MV);
+}
 
 static inline bool is24VOk(void)
 {
@@ -183,18 +222,39 @@ static inline bool is24VOk(void)
  *   doutWrite(SM_RELAY_ALL, ...) / doutWrite(SM_LED_ALL, ...) / doutWrite(SM_DRV_ALL, ...)
  * NOTE: panel LEDs are active-low in hardware (GPIO_ACTIVE_LOW in the overlay);
  * this layer uses logical levels (1 = lit), the polarity is applied by gpio_pin_set_dt. */
-static inline void doutWrite(uint64_t grp, uint64_t set)
-{
-	bspDoutSetBitmap(set, true);
-	bspDoutSetBitmap(grp & ~set, false);
-}
+/* 每 tick 只组装一次、只提交一次 ... */
+extern uint64_t sm_pend_relay, sm_pend_led, sm_pend_drv;
 
-/* Same as above but bits in 'keep' stay untouched (for relays such as K4/K5
- * that are driven separately). */
 static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
 {
-	bspDoutSetBitmap(set, true);
-	bspDoutSetBitmap(grp & ~set & ~keep, false);
+	uint64_t *p = (grp == SM_RELAY_ALL) ? &sm_pend_relay :
+		      (grp == SM_LED_ALL)   ? &sm_pend_led   :
+		      (grp == SM_DRV_ALL)   ? &sm_pend_drv   : NULL;
+
+	if (p != NULL) {
+		*p = (*p & keep) | (set & grp);
+	} else {
+		bspDoutSetBitmap(set, true);
+		bspDoutSetBitmap(grp & ~set & ~keep, false);
+	}
+}
+
+/* 直接设置某几位（进入待提交缓冲，与统一提交保持一致） */
+static inline void smPendSet(uint64_t bits, bool on)
+{
+	uint64_t *p = (bits & SM_RELAY_ALL) ? &sm_pend_relay :
+		      (bits & SM_LED_ALL)   ? &sm_pend_led   : &sm_pend_drv;
+
+	if (on) {
+		*p |= bits;
+	} else {
+		*p &= ~bits;
+	}
+}
+
+static inline void doutWrite(uint64_t grp, uint64_t set)
+{
+	doutWriteKeep(grp, set, 0ULL);
 }
 
 /* To change individual bits, use the BSP bitmap API directly, e.g.:
@@ -202,6 +262,12 @@ static inline void doutWriteKeep(uint64_t grp, uint64_t set, uint64_t keep)
  *   bspDoutSetBitmap(LED_TROLLEY_CONNECTED, true);   set bits */
 
 /* ==================== Public API ==================== */
+
+/*! 上电后第一次进入 T0 已经过了 10 s 充电延时（跨 S1/S2 共享） */
+extern bool smT0DelayDone;
+
+/*! true if the live DIP still matches the latched system mode */
+bool smCfgUnchanged(uint32_t din);
 
 /*! Init: does not drive any pin; the first tick enters the initial sub-state */
 void stateMachineInit(void);

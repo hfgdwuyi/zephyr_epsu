@@ -18,6 +18,9 @@ typedef enum {
 	INDICATOR_ON_MV     = 1500,   /* on level / breathing peak (mV) */
 	INDICATOR_PERIOD_MS = 4000,   /* breathing period */
 	INDICATOR_HALF_MS   = 2000,   /* half period: fade in / out, 2 s each */
+	INDICATOR_BLINK05_MS = 2000,  /* 0.5 Hz -> 1 s on / 1 s off         */
+	INDICATOR_BLINK2_MS = 500,    /* 2.0 Hz -> 250 ms on / 250 ms off */
+	INDICATOR_BLINK5_MS = 200,    /* 5.0 Hz -> 100 ms on / 100 ms off */
 } indicatorWaveParam_t;
 
 static indicatorMode_t indicator_mode = INDICATOR_BREATH;   /* boot default: breathing */
@@ -40,12 +43,36 @@ indicatorMode_t indicatorGetMode(void)
 	return indicator_mode;
 }
 
+const char *indicatorGetModeName(void)
+{
+	switch (indicator_mode) {
+	case INDICATOR_OFF:        return "OFF";
+	case INDICATOR_BREATH:     return "BREATH_4s";
+	case INDICATOR_ON:         return "ON";
+	case INDICATOR_MANUAL:     return "MANUAL";
+	case INDICATOR_BLINK_0HZ5: return "BLINK_0.5Hz";
+	case INDICATOR_BLINK_2HZ:  return "BLINK_2Hz";
+	case INDICATOR_BLINK_5HZ:  return "BLINK_5Hz";
+	default:                   return "?";
+	}
+}
+
 void indicatorSetBreathFast(bool fast)
 {
 	indicator_breath_fast = fast;
 }
 
-/* Triangle breathing: 0 -> 1500 -> 0; phase from k_uptime_get_32() (no drift) */
+/* Declared before use: every indication (including the "blink" modes) is now
+ * driven by the triangle waveform. */
+static void indicatorBreath(uint32_t period_ms);
+
+/* The 0.5 / 2 / 5 Hz indications keep their periods but use the triangle
+ * waveform, so the panel LED fades up/down instead of switching on/off. */
+static void indicatorBlink(uint32_t period_ms)
+{
+	indicatorBreath(period_ms);
+}
+
 static void indicatorBreath(uint32_t period_ms)
 {
 	const uint32_t half = period_ms / 2U;
@@ -67,9 +94,9 @@ void indicatorUpdate(void)
 		return;   /* driven by bspAoutWrite() directly */
 	}
 
-	/* While the on/off key is held: breathe at double frequency (key feedback) */
+	/* While the on/off key is held: 2 Hz square wave (key feedback) */
 	if (indicator_breath_fast) {
-		indicatorBreath((uint32_t)INDICATOR_PERIOD_MS / 2U);
+		indicatorBlink((uint32_t)INDICATOR_BLINK2_MS);
 		return;
 	}
 
@@ -80,6 +107,18 @@ void indicatorUpdate(void)
 
 	case INDICATOR_ON:
 		bspAoutWrite(AOUT_PWR_ON_OFF, (int16_t)INDICATOR_ON_MV);
+		return;
+
+	case INDICATOR_BLINK_0HZ5:
+		indicatorBlink((uint32_t)INDICATOR_BLINK05_MS);
+		return;
+
+	case INDICATOR_BLINK_2HZ:
+		indicatorBlink((uint32_t)INDICATOR_BLINK2_MS);
+		return;
+
+	case INDICATOR_BLINK_5HZ:
+		indicatorBlink((uint32_t)INDICATOR_BLINK5_MS);
 		return;
 
 	case INDICATOR_BREATH:

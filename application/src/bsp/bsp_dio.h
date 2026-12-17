@@ -162,4 +162,7 @@ void bspDoutSetBitmap(uint64_t mask, bool state);
 uint64_t bspDoutGetBitmap(void);
 void bspDoutUpdate(void);
 
+/*! Atomically write all bits of one output group and flush to GPIO */
+void bspDoutWriteGroup(uint64_t grp, uint64_t val);
+
 #endif /* BSP_DIO_H */

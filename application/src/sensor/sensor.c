@@ -46,6 +46,7 @@ typedef enum {
 	NTC_HW_RFIXED_OHM  = 1000,    /* upper arm Rf (1k) */
 	NTC_HW_ADC_BITS    = 12,
 	NTC_HW_ADC_MAX     = (1U << NTC_HW_ADC_BITS) - 1,   /* 4095 */
+	NTC_ADC_OFFSET_MV  = 153,      /* 实测校准 2026-12-15：31.2C 读数对应实际 2.970 V，偏移 153 mV */
 } ntcHwParam_t;
 
 /* ─── lookup table entry ─── */
@@ -320,14 +321,23 @@ static int16_t ntcInterpolate(uint32_t r_ohm)
  * NTC raw ADC count → temperature × 10.
  * Returns INT16_MIN on fault (ADC not ready, open, or short to Vcc).
  */
+static int16_t tempFromRawOff(uint32_t raw, uint32_t offset_mv);
+
 static int16_t tempFromRaw(uint32_t raw)
+{
+	return tempFromRawOff(raw, NTC_ADC_OFFSET_MV);
+}
+
+static int16_t tempFromRawOff(uint32_t raw, uint32_t offset_mv)
 {
 	if (raw == 0 || raw >= NTC_HW_ADC_MAX) {
 		return INT16_MIN;   /* open / short to Vcc  */
 	}
 
-	/* Vadc(mV) = raw × Vref / ADCmax */
-	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX;
+	/* Vadc(mV) = raw × Vref / ADCmax
+	 * 实测（2026-12-15）两路 NTC 引脚电压都比换算值高 0.1 V，
+	 * 这里补偿 NTC_ADC_OFFSET_MV。 */
+	uint32_t v_mv = (raw * NTC_HW_VREF_MV) / NTC_HW_ADC_MAX + offset_mv;
 
 	if (v_mv >= NTC_HW_VREF_MV) {
 		return INT16_MIN;   /* NTC disconnected or short to Vref */
@@ -424,6 +434,17 @@ static uint32_t pdc24vMvFromRaw(uint32_t raw)
 	return (vAdc * SENSOR_PDC24_RF) / SENSOR_PDC24_RIN;   /* ×10 */
 }
 
+/* 12 V rail: measured 11.979 V at 1.4069 V on the pin -> divider ratio 8.514
+ * (calibrated 2026-12-14). The channel used to be taken "as measured", which
+ * under-reported the rail by ~8.5x. */
+#define SENSOR_12V_MUL 8515U   /* x8.515 */
+#define SENSOR_12V_DIV 1000U
+
+static uint32_t ain12vMvFromRaw(uint32_t raw)
+{
+	return (mvFromRaw(raw) * SENSOR_12V_MUL) / SENSOR_12V_DIV;
+}
+
 /* 2:1 divider rails (3V3 / 5V0 monitors): Vactual = Vadc × 2.
  * These two rails use a 2:1 divider, so the firmware multiplies by 2. */
 static uint32_t div2MvFromRaw(uint32_t raw)
@@ -450,10 +471,9 @@ typedef struct {
 } sensorChanCfg_t;
 
 /* tempFromRaw returns int16_t; wrap so the generic converter is uniform. */
-static uint32_t tempFromRawU(uint32_t raw)
-{
-	return (uint32_t)tempFromRaw(raw);
-}
+/* 每路 NTC 的实测偏移不同：temp1 153 mV、temp2 104 mV（2026-12-15） */
+static uint32_t temp1FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 153U); }
+static uint32_t temp2FromRawU(uint32_t raw) { return (uint32_t)tempFromRawOff(raw, 104U); }
 
 static const sensorChanCfg_t sensor_cfg[] = {
 	/* PDC rails: base rate (50 ms) — power output, fastest quantity */
@@ -467,12 +487,12 @@ static const sensorChanCfg_t sensor_cfg[] = {
 	{ AIN_ADC_PDC7,     1,  2, false, divMvFromRaw },
 	{ AIN_ADC_PDC0_ALT, 1,  2, false, pdc24vMvFromRaw },   /* 24V rail: op-amp ×10 */
 	/* monitor rails: 500 ms */
-	{ AIN_ADC_12V,     10,  2, false, mvFromRaw },     /* direct: value as measured */
-	{ AIN_ADC_5V0,     10,  2, false, div2MvFromRaw }, /* 2:1 divider */
+	{ AIN_ADC_12V,     10,  2, false, ain12vMvFromRaw }, /* 8.515:1 divider (calibrated) */
+	{ AIN_ADC_5V0,     10,  2, false, div2MvFromRaw }, /* 2:1 divider (measured 2.034, +1.7%) */
 	{ AIN_ADC_3V3,     10,  2, false, div2MvFromRaw },
 	/* NTC temperature: 1 s — slow thermal time constant */
-	{ AIN_ADC_TEMP1,   20,  3, true,  tempFromRawU },
-	{ AIN_ADC_TEMP2,   20,  3, true,  tempFromRawU },
+	{ AIN_ADC_TEMP1,   20,  3, true,  temp1FromRawU },
+	{ AIN_ADC_TEMP2,   20,  3, true,  temp2FromRawU },
 };
 
 static volatile uint32_t filtered_raw[BSP_AIN_NUMBER];   /* IIR state per channel */

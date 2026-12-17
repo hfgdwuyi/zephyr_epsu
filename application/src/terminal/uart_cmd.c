@@ -1758,6 +1758,18 @@ static void uartCmdExecute(char *cmdline)
 		cmdCan(args);
 	} else if (strcmp(cmd, "ain") == 0) {
 		cmdAin(args);
+	} else if (strcmp(cmd, "out") == 0) {
+		/* 主动打印当前的继电器 / LED / 驱动位图与指示灯模式 */
+		char           obuf[96];
+		const uint64_t all = bspDoutGetBitmap();
+
+		snprintk(obuf, sizeof(obuf),
+			 "out: r=0x%016llX l=0x%016llX d=0x%016llX ind=%s\r\n",
+			 (unsigned long long)(all & SM_RELAY_ALL),
+			 (unsigned long long)(all & SM_LED_ALL),
+			 (unsigned long long)(all & SM_DRV_ALL),
+			 indicatorGetModeName());
+		uartTxStr(obuf);
 	} else if (strcmp(cmd, "i2cscan") == 0) {
 		cmdI2cScan(args);
 	} else if (strcmp(cmd, "flashtest") == 0) {
