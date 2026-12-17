@@ -113,32 +113,20 @@ static int canopenInit(void)
 
 /* ---- Heartbeat LED thread ---- */
 
-static void heartbeatThreadFn(void *p1, void *p2, void *p3)
-{
-	while (1) {
-		bspLedToggle(SYSTEM_OK_LED_NUM);  
+/* 心跳灯：k_timer 驱动（不用线程，避免被网络栈等更高优先级任务饿死） */
+#define HEARTBEAT_PERIOD_MS 200
 
-		k_sleep(K_MSEC(200));
-	}
+static void heartbeatTimerFn(struct k_timer *timer)
+{
+	bspLedToggle(SYSTEM_OK_LED_NUM);
 }
 
-#define HEARTBEAT_STACK_SZ 512
-#define HEARTBEAT_PRIO     7
-
-K_THREAD_STACK_DEFINE(heartbeatStack, HEARTBEAT_STACK_SZ);
-static struct k_thread heartbeatThread;
+K_TIMER_DEFINE(heartbeatTimer, heartbeatTimerFn, NULL);
 
 static void heartbeatStart(void)
 {
-	k_tid_t tid = k_thread_create(&heartbeatThread,
-			heartbeatStack,
-			K_THREAD_STACK_SIZEOF(heartbeatStack),
-			heartbeatThreadFn,
-			NULL, NULL, NULL,
-			HEARTBEAT_PRIO, 0, K_NO_WAIT);
-	if (tid == NULL) {
-		printk("ERROR spawning heartbeat LED thread\n");
-	}
+	k_timer_start(&heartbeatTimer, K_MSEC(HEARTBEAT_PERIOD_MS),
+		      K_MSEC(HEARTBEAT_PERIOD_MS));
 }
 
 /* ---- FlushMbox thread startup ---- */
