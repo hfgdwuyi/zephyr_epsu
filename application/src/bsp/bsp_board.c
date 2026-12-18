@@ -52,11 +52,12 @@ static const struct gpio_dt_spec pg13v5Input =
 /*----------------------------------------------------------------------------*/
 static void bspDinApplyDebounce(void);
 
-void bspBoardInit(void)
+/* 以下初始化改为 Zephyr 风格：SYS_INIT(POST_KERNEL) + 优先级排顺序，
+ * 不再由 main() 手动调用（所有 SYS_INIT 都在 main 之前按优先级执行）。 */
+static int bspBoardInitDio(void)
 {
-	bspDioInit();       /* DOUT config + DIN init */
+	bspDioInit();           /* DOUT config + DIN init */
 	bspDinApplyDebounce();  /* set debounce for mechanical switches */
-	/* DIN sampling / DOUT commit run as 1 ms tasks in scheduler */
 
 	/* PA12 input: direction only (not part of the DOUT bitmap) */
 #if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), pg_13v5_gpios)
@@ -64,12 +65,25 @@ void bspBoardInit(void)
 		gpio_pin_configure_dt(&pg13v5Input, GPIO_INPUT);
 	}
 #endif
+	return 0;
+}
+SYS_INIT(bspBoardInitDio, POST_KERNEL, 70);
 
-	bspLedInit();          
+static int bspBoardInitLed(void)
+{
+	bspLedInit();
+	return 0;
+}
+SYS_INIT(bspBoardInitLed, POST_KERNEL, 75);
+
+static int bspBoardInitAnalog(void)
+{
 	bspAinInit();
 	bspAoutInit();
 	bspPwmInit();
+	return 0;
 }
+SYS_INIT(bspBoardInitAnalog, POST_KERNEL, 80);
 
 /*
  * Apply debounce to all mechanical input channels.

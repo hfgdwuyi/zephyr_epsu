@@ -66,7 +66,6 @@ int main(void)
 		printk("MCUboot: image confirmed\n");
 	}
 
-	bspBoardInit();
 	stateMachineInit();
 	bspWtdgInit();
 
